@@ -225,10 +225,20 @@ def inbox(r,i):
     if not b.is_dir():die(f'{tag(r,i)}'+L('：',': ')+LOST())
     return b
 def links(r):
-    real(LINKS).mkdir(exist_ok=True)
-    for p in LINKS.iterdir():
-        if p.is_symlink():p.unlink()
-    for i,v in r.items():(LINKS/f"{v['工具']}_{v['名字']}_{i[:8]}").symlink_to(Path('..')/v['工具']/i)
+    # 快捷入口只是方便人看；走到这里登记表已经写好，所以建不成只提示，不中断
+    bad=[]
+    try:
+        if LINKS.is_symlink():raise OSError
+        LINKS.mkdir(exist_ok=True)
+        for p in LINKS.iterdir():
+            if p.is_symlink():p.unlink()
+    except OSError:
+        print(L(f'注意：{LINKS} 不是可用的普通文件夹（可能是快捷链接、同名文件，或没有写权限），快捷入口这次没有更新，不影响收发消息',f'Note: {LINKS} is not a usable regular folder (it may be a symlink, a file with the same name, or not writable); the shortcuts were not updated this time; messages are not affected'));return
+    for i,v in r.items():
+        p=LINKS/f"{v['工具']}_{v['名字']}_{i[:8]}"
+        try:p.symlink_to(Path('..')/v['工具']/i)
+        except OSError:bad.append(p.name)
+    if bad:print(L(f'注意：{LINKS} 里有快捷入口没建成（可能被同名文件挡住了），不影响收发消息：',f'Note: some shortcuts in {LINKS} could not be created (a file with the same name may be in the way); messages are not affected: ')+L('、',', ').join(bad))
 def clean(s,what):
     s=s.strip()
     if not ok(s):die(L(f'{what}不能为空、超过 40 字、以点开头，或含有 / : \\ 、换行和其他不可见字符',f'the {what} must not be empty, longer than 40 characters, start with a dot, or contain / : \\ , line breaks or other invisible characters'))

@@ -305,6 +305,32 @@ class MailTest(unittest.TestCase):
         self.assertIn('没有通知到：小赵', out)
         self.assertIn('老李', self.run_ok(self.p1, 'list'))
 
+    def test_blocked_shortcut_does_not_stop_rename(self):
+        links = self.p1 / '甲-aimail' / '按名字查看'
+        (links / 'Gemini_老李_bbbbbbbb').write_text('原内容', encoding='utf-8')
+        out = self.run_ok(self.p1, 'rename', '小李', '老李')
+        self.assertIn('没建成', out)
+        self.assertIn('已改名：小李 → 老李', out)
+        self.assertIn('已告知本项目的其他会话：小王', out)
+        self.assertEqual((links / 'Gemini_老李_bbbbbbbb').read_text(encoding='utf-8'), '原内容')
+        self.assertTrue((links / 'Claude_小王_aaaaaaaa').is_symlink())
+        self.assertIn('小李"改名为"老李', self.run_ok(self.p1, 'read', '小王'))
+        self.assertNotIn('没建成', self.run_ok(self.p1, 'rename', '老李', '小李'))
+
+    def test_shortcut_folder_replaced(self):
+        links, outside = self.p1 / '甲-aimail' / '按名字查看', self.root / '外面'
+        links.rename(self.root / '拿走')
+        outside.mkdir()
+        (outside / '别人的').symlink_to('x')
+        links.symlink_to(outside)
+        self.assertIn('不是可用的普通文件夹', self.run_ok(self.p1, 'register', 'Claude', 'dddddddd-1', '小赵'))
+        self.assertEqual([p.name for p in outside.iterdir()], ['别人的'])
+        links.unlink()
+        links.write_text('', encoding='utf-8')
+        out = self.run_ok(self.p1, 'rebind', '小赵', 'eeeeeeee-1')
+        self.assertIn('不是可用的普通文件夹', out)
+        self.assertIn('已更换 ID', out)
+
     def test_rebind_moves_everything(self):
         new = 'dddddddd-0000-1111'
         self.run_ok(self.p1, 'send', '小王', '小李', '告知', body='读过的')
