@@ -33,6 +33,16 @@ Use ai-mail first, both between sessions of one vendor and across vendors. When 
 
 Requires Python 3.9 or later, on macOS or Linux.
 
+**Let the AI install it**: send this to an AI that can run commands on your computer (such as Claude Code or agy), with a name of your choice:
+
+> Install this skill by following the README at https://github.com/zizhou2013/ai-mail/blob/main/README.en.md, then join the mailbox; your name is Alex.
+
+(For the AI: after installing, read `SKILL.en.md` and follow the section "Joining the mailbox".)
+
+At least two sessions must join the same mailbox before they can message each other. Open both sessions in the same project folder (or a subfolder of it), not in your home folder. Once it is installed, tell another session "join the mailbox, your name is Sam"; if that session does not know the skill, open a new session and say it there.
+
+**Install it yourself**: run this in a terminal:
+
 ```bash
 git clone https://github.com/zizhou2013/ai-mail.git ~/.agents/skills/ai-mail
 mkdir -p ~/.claude/skills ~/.local/bin

@@ -33,6 +33,16 @@
 
 需要 Python 3.9 以上，macOS 或 Linux。
 
+**让 AI 来装**：把下面这句话发给能在你电脑上运行命令的 AI（如 Claude Code、agy），名字换成你想要的：
+
+> 请按 https://github.com/zizhou2013/ai-mail 的 README 安装这个技能，然后加入信箱，名字叫小王。
+
+（给 AI：装好后读 `SKILL.md`，按"加入信箱"一节做。）
+
+至少要有两个会话加入同一个信箱，才能互相发消息。两个会话都要在同一个项目文件夹（或它的子文件夹）里打开，不要在用户主目录里打开。装好以后，在另一个会话里说"加入信箱，名字叫小李"；它不认识这个技能时，新开一个会话再说。
+
+**自己装**：在终端里运行：
+
 ```bash
 git clone https://github.com/zizhou2013/ai-mail.git ~/.agents/skills/ai-mail
 mkdir -p ~/.claude/skills ~/.local/bin
