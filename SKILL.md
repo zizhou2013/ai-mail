@@ -54,7 +54,8 @@ description: 本机多个 AI 会话（Claude Code、agy/Gemini、Codex/GPT 等�
 ai-mail list                               # 有哪些会话、谁在监听、未读几条
 ai-mail init                               # 在项目根目录建信箱 <项目名>-aimail/
 ai-mail register <工具> <完整会话ID> <名字> --model <模型> --duty <负责什么>
-ai-mail rename <会话> <新名字>
+ai-mail rename <新名字>                    # 给自己改名；会自动告知本项目的其他会话，不用再手动通知
+                                           # 新名字有空格要加引号；替别的会话改名，或本工具是由别的会话启动的，写 rename <会话> <新名字>
 ai-mail rebind <会话> <新的完整会话ID>     # 会话换了 ID 时用，名字和消息一起转过去
 ai-mail watch <自己>                       # 监听，用后台任务启动；发现新消息就退出
 ai-mail read <自己>                        # 读出全部未读，并移到"已读"

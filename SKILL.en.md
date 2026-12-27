@@ -49,7 +49,8 @@ When using an official channel:
 ai-mail list                               # which sessions exist, who is watching, unread counts
 ai-mail init                               # create the mailbox <project name>-aimail/ in the project root
 ai-mail register <tool> <full session ID> <name> --model <model> --duty <what it is responsible for>
-ai-mail rename <session> <new name>
+ai-mail rename <new name>                  # rename yourself; notifies the other sessions of this project, no need to do it by hand
+                                           # quote a new name that contains spaces; to rename another session, or if another session started this tool, use rename <session> <new name>
 ai-mail rebind <session> <new full ID>     # when a session's ID changed; its name and messages move along
 ai-mail watch <self>                       # start as a background task; exits when a new message arrives
 ai-mail read <self>                        # print all unread messages and move them to 已读 (read)

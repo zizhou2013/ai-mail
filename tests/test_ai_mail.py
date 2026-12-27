@@ -31,7 +31,8 @@ class MailTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
-        self.env = {**os.environ, 'PYTHONIOENCODING': '', 'AI_MAIL_HOME': str(self.root / 'home')}
+        ids = ('CLAUDE_CODE_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'CODEX_THREAD_ID')
+        self.env = {**{k: v for k, v in os.environ.items() if k not in ids}, 'PYTHONIOENCODING': '', 'AI_MAIL_HOME': str(self.root / 'home')}
         self.p1, self.p2 = self.root / '甲', self.root / '乙'
         for p in (self.p1, self.p2):
             p.mkdir()
@@ -253,6 +254,56 @@ class MailTest(unittest.TestCase):
         missing = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                    and id(n) not in done and untranslated(n.value)]
         self.assertEqual(missing, [])
+
+    def test_rename_notifies_others(self):
+        self.run_ok(self.p1, 'register', 'Claude', 'dddddddd-1', '小赵')
+        self.run_ok(self.p1, 'link', '甲', '乙')
+        self.assertIn('已告知本项目的其他会话：小王、小赵', self.run_ok(self.p1, 'rename', '小李', '老李'))
+        for who in ('小王', '小赵'):
+            out = self.run_ok(self.p1, 'read', who)
+            self.assertIn('【Gemini · 老李 · bbbbbbbb】', out)
+            self.assertIn('告知（不用回复）', out)
+            self.assertIn('"小李"改名为"老李"', out)
+            self.assertIn('共 1 条', out)
+        self.assertIn('共 0 条', self.run_ok(self.p1, 'read', '老李'))
+        self.assertIn('共 0 条', self.run_ok(self.p2, 'read', '小张'))
+        self.assertNotIn('已告知', self.run_ok(self.p1, 'rename', '老李', '老李'))
+        self.assertIn('共 0 条', self.run_ok(self.p1, 'read', '小王'))
+
+    def test_rename_myself(self):
+        for var, sid, name in (('CLAUDE_CODE_SESSION_ID', A, '新王'), ('ANTIGRAVITY_CONVERSATION_ID', B, '新 李')):
+            with self.subTest(var=var):
+                old, self.env = self.env, {**self.env, var: sid}
+                self.assertIn(f'→ {name}，', self.run_ok(self.p1, 'rename', name))
+                self.env = old
+        self.assertIn('Claude · 新王 · aaaaaaaa', self.run_ok(self.p1, 'list'))
+        self.assertIn('Gemini · 新 李 · bbbbbbbb', self.run_ok(self.p1, 'list'))
+
+    def test_rename_myself_needs_a_clear_id(self):
+        self.assertIn('认不出', self.run_fail(self.p1, 'rename', '新名'))
+        self.env['CLAUDE_CODE_SESSION_ID'] = A
+        self.run_fail(self.p1, 'rename', '', '新名')
+        self.env['CLAUDE_CODE_SESSION_ID'] = 'dddddddd-1'
+        self.assertIn('rebind', self.run_fail(self.p1, 'rename', '新名'))
+        self.env['CLAUDE_CODE_SESSION_ID'] = A
+        self.assertIn('已被', self.run_fail(self.p1, 'rename', '小李'))
+        self.env['ANTIGRAVITY_CONVERSATION_ID'] = B
+        self.assertIn('认不出', self.run_fail(self.p1, 'rename', '新名'))
+        self.assertNotIn('新名', self.run_ok(self.p1, 'list'))
+
+    def test_rename_by_another_session(self):
+        self.env['CLAUDE_CODE_SESSION_ID'] = A
+        self.assertIn('已告知本项目的其他会话：老李', self.run_ok(self.p1, 'rename', '小李', '老李'))
+        self.assertIn('【Claude · 小王 · aaaaaaaa】→【Gemini · 老李 · bbbbbbbb】', self.run_ok(self.p1, 'read', '老李'))
+        self.assertIn('共 0 条', self.run_ok(self.p1, 'read', '小王'))
+
+    def test_rename_survives_unreachable_session(self):
+        self.run_ok(self.p1, 'register', 'Claude', 'dddddddd-1', '小赵')
+        (self.p1 / '甲-aimail' / 'Claude' / 'dddddddd-1').rename(self.root / '拿走')
+        out = self.run_ok(self.p1, 'rename', '小李', '老李')
+        self.assertIn('已告知本项目的其他会话：小王', out)
+        self.assertIn('没有通知到：小赵', out)
+        self.assertIn('老李', self.run_ok(self.p1, 'list'))
 
     def test_rebind_moves_everything(self):
         new = 'dddddddd-0000-1111'
