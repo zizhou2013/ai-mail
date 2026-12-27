@@ -64,9 +64,21 @@ AI信箱/
 os.umask(0o077)
 for f in(sys.stdout,sys.stderr):f.reconfigure(encoding='utf-8',errors='replace')
 def die(m):sys.exit('错误：'+m)
+IDS=r'[0-9A-Za-z-]{8,64}'
+# 信箱文件夹可能是随别人的项目一起下载来的，所以登记表不可信，也不跟随快捷链接
+def ok(s):return isinstance(s,str) and s==s.strip() and 0<len(s)<=40 and s[0]!='.' and s.isprintable() and not re.search(r'[/:\\]',s)
+def real(p):
+    if p.is_symlink():die(f'{p} 是快捷链接，不是真的文件夹，已停止')
+    return p
+def put_text(p,s,flag=os.O_TRUNC):
+    with os.fdopen(os.open(p,os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW|flag,0o600),'w',encoding='utf-8') as f:f.write(s)
+def get_bytes(p):
+    with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW),'rb') as f:return f.read()
+def lock(p):return os.fdopen(os.open(p,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600),'r+')
+def line(s):return ''.join(c if c.isprintable() or c=='\t' else ' ' for c in str(s))
 def use(p):
     global ROOT,REG,LINKS
-    ROOT=p;REG=p/'登记表.json';LINKS=p/'按名字查看'
+    ROOT=real(p);REG=p/'登记表.json';LINKS=p/'按名字查看'
 def locate():
     c=Path.cwd()
     for d in (c,*c.parents):
@@ -74,17 +86,18 @@ def locate():
     die(f'{c} 和它的上级目录里都没有信箱；请到项目根目录运行 ai-mail init')
 HOME=Path(os.environ.get('AI_MAIL_HOME') or Path.home()/'.config/ai-mail');BOOK=HOME/'项目名册.json'
 def write(p,o):
-    t=p.with_name(f'.{p.name}.{os.getpid()}.tmp');t.write_text(json.dumps(o,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');os.replace(t,p)
+    t=p.with_name(f'.{p.name}.{uuid.uuid4().hex}.tmp');put_text(t,json.dumps(o,ensure_ascii=False,indent=2)+'\n',os.O_EXCL);os.replace(t,p)
 def book():return json.loads(BOOK.read_text(encoding='utf-8')) if BOOK.exists() else {'项目':{},'互通':[]}
 @contextmanager
 def edit_book():
     HOME.mkdir(parents=True,exist_ok=True)
-    with open(HOME/'.lock','w') as k:
+    with lock(HOME/'.lock') as k:
         fcntl.flock(k,fcntl.LOCK_EX);b=book();yield b
         write(BOOK,b)
 def info(root):
-    try:return json.loads((root/'项目.json').read_text(encoding='utf-8'))
+    try:o=json.loads((root/'项目.json').read_text(encoding='utf-8'))
     except(OSError,ValueError):return {}
+    return o if isinstance(o,dict) and ok(o.get('名字')) and re.fullmatch('[0-9a-f]{12}',str(o.get('编号'))) else {}
 def free(b,n,me=''):
     for i,v in b['项目'].items():
         if i!=me and v['名字']==n:die(f'项目名"{n}"已被 {v["位置"]} 使用，请换一个（ai-mail init --name 或 rename-project）')
@@ -105,21 +118,27 @@ def project(b,q):
     for i,v in b['项目'].items():
         if q in (i,v['名字']):return i
     die(f'名册里没有这个项目：{q}（用 ai-mail projects 查看）')
-def load():return json.loads(REG.read_text(encoding='utf-8')) if REG.exists() else {}
+def load():
+    r=json.loads(REG.read_text(encoding='utf-8')) if REG.exists() else {}
+    if not isinstance(r,dict) or not all(re.fullmatch(IDS,i) and isinstance(v,dict) and ok(v.get('工具')) and ok(v.get('名字')) for i,v in r.items()):die(f'{REG} 里有不合规的 ID、工具名或名字，已停止')
+    return r
 @contextmanager
 def edit():
-    with open(ROOT/'.lock','w') as k:
+    with lock(ROOT/'.lock') as k:
         fcntl.flock(k,fcntl.LOCK_EX);r=load();yield r
         write(REG,r);links(r)
-def box(r,i):return ROOT/r[i]['工具']/i
+def box(r,i):
+    b=real(real(ROOT/r[i]['工具'])/i)
+    for x in('已读','已发','读不出'):real(b/x)
+    return b
 def links(r):
-    LINKS.mkdir(exist_ok=True)
+    real(LINKS).mkdir(exist_ok=True)
     for p in LINKS.iterdir():
         if p.is_symlink():p.unlink()
     for i,v in r.items():(LINKS/f"{v['工具']}_{v['名字']}_{i[:8]}").symlink_to(Path('..')/v['工具']/i)
 def clean(s,what):
     s=s.strip()
-    if not s or len(s)>40 or s.startswith('.') or re.search(r'[/:\\\x00-\x1f]',s):die(f'{what}不能为空、超过 40 字、以点开头，或含有 / : \\ 和换行')
+    if not ok(s):die(f'{what}不能为空、超过 40 字、以点开头，或含有 / : \\ 、换行和其他不可见字符')
     return s
 def unique(r,n,me=''):
     for i,v in r.items():
@@ -129,7 +148,7 @@ def find(r,q):
     if len(m)==1:return m[0]
     die(f'没有登记这个会话：{q}' if not m else f'"{q}" 对应多个会话，请改用 ID：'+'、'.join(m))
 def tag(r,i):return f"{r[i]['工具']} · {r[i]['名字']} · {i[:8]}"
-def new(b):return sorted(p for p in b.glob('*.md') if p.is_file())
+def new(b):return sorted(p for p in b.glob('*.md') if p.is_file() and not p.is_symlink())
 def alive(b):
     try:p=int((b/'.watch').read_text(encoding='utf-8'));os.kill(p,0);return p
     except(OSError,ValueError):return 0
@@ -146,13 +165,13 @@ def main():
     p=s.add_parser('read');p.add_argument('who')
     o=a.parse_args();today=datetime.datetime.now(ZoneInfo('Europe/Lisbon'))
     if o.c=='init':
-        b=Path.cwd()/NAME
+        b=real(Path.cwd()/NAME)
         if Path.cwd() in (Path.home(),*Path.home().parents):die('请在具体的项目目录里建，不要建在用户主目录或更上层')
         if (b/'登记表.json').exists():die(f'这里已经有信箱：{b}')
         free(book(),clean(o.name or Path.cwd().name,'项目名'))
         b.mkdir(exist_ok=True);use(b);sync(o.name)
         with edit():pass
-        (b/'README.md').write_text(README,encoding='utf-8');(b/'.gitignore').write_text('*\n',encoding='utf-8');print('已建信箱',b);return
+        put_text(b/'README.md',README);put_text(b/'.gitignore','*\n');print('已建信箱',b);return
     if o.c in('projects','link','unlink'):
         if o.c=='projects':
             b=book();on=lambda i:[b['项目'][y if x==i else x]['名字'] for x,y in b['互通'] if i in(x,y)]
@@ -172,7 +191,7 @@ def main():
     if o.c=='register':
         t,n=clean(o.tool,'工具名'),clean(o.name,'名字')
         if t.lower() in('agy','antigravity','gemini'):t='Gemini'
-        if not re.fullmatch(r'[0-9A-Za-z-]{8,64}',o.id):die('会话 ID 格式不对，要写完整 ID')
+        if not re.fullmatch(IDS,o.id):die('会话 ID 格式不对，要写完整 ID')
         with edit() as r:
             if o.id in r:die('这个 ID 已经登记过：'+tag(r,o.id)+'；改名请用 rename')
             unique(r,n)
@@ -188,11 +207,12 @@ def main():
     r=load()
     if o.c=='list':
         print('信箱：',ROOT,'| 项目：',info(ROOT)['名字'])
-        for i,v in r.items():b=box(r,i);print(f"{tag(r,i)} | 模型 {v['模型'] or '未填'} | {'监听中' if alive(b) else '没有监听'} | 未读 {len(new(b))} | {v['负责']}\n    {b}")
+        for i,v in r.items():b=box(r,i);print(f"{tag(r,i)} | 模型 {line(v.get('模型') or '未填')} | {'监听中' if alive(b) else '没有监听'} | 未读 {len(new(b))} | {line(v.get('负责') or '')}\n    {b}")
         return
     if o.c=='send':
         f=find(r,o.src);body=sys.stdin.buffer.read().decode('utf-8','replace').strip();mine=info(ROOT)['名字'];me=tag(r,f);src=f"{r[f]['工具']}-{f[:8]}";out=box(r,f)/'已发';back='';pre=''
         if not body:die('正文是空的')
+        if o.re and not(o.re.isprintable() and re.fullmatch(r'[^/\\]{1,200}\.md',o.re)):die('--re 要写原消息的文件名（以 .md 结尾）')
         if '/' in o.dst:
             q,o.dst=o.dst.split('/',1);b=book();j=project(b,q)
             if j!=pid:
@@ -204,7 +224,7 @@ def main():
         head=f"【{me}】→【{pre}{tag(r,t)}】\n类型：{o.type}{'（需要回复）' if o.type=='提问' else '（不用回复）'}\n时间：{today:%Y-%m-%d %H:%M:%S}（葡萄牙）\n发件会话 ID：{f}\n"+back+(f'回复的是：{o.re}\n' if o.re else '')
         b=box(r,t);now=f'{today:%Y-%m-%d_%H-%M-%S-%f}';text=head+'\n'+body+'\n'
         def put(d,base):
-            n=0;tmp=d/f'.{base}-{os.getpid()}.tmp';tmp.write_text(text,encoding='utf-8')
+            n=0;tmp=d/f'.{uuid.uuid4().hex}.tmp';put_text(tmp,text,os.O_EXCL)
             while True:
                 g=d/(base+(f'-{n}' if n else '')+'.md')
                 try:os.link(tmp,g);break
@@ -217,15 +237,16 @@ def main():
         m=new(b);bad=0
         for p in m:
             # 逐条处理：先打印再归档；一条读不出来不影响其他消息
-            try:t=p.read_bytes().decode('utf-8','replace');d=b/'已读'
+            try:t=get_bytes(p).decode('utf-8','replace');d=b/'已读'
             except OSError as e:t=f'读不出来：{e}';d=b/'读不出';bad+=1
-            print(f'===== {p.name} =====\n{t}',flush=True);d.mkdir(exist_ok=True);os.replace(p,d/p.name)
+            # 原文每行前面加"| "：正文里伪造的分隔线和标头也会带上它，不会被当成另一条消息
+            print(f'===== {line(p.name)} =====\n'+'\n'.join('| '+line(x) for x in t.splitlines()),flush=True);d.mkdir(exist_ok=True);os.replace(p,d/p.name)
         print(f'共 {len(m)} 条，已移到"已读"'+(f'，其中 {bad} 条读不出来，移到了"读不出"' if bad else ''))
         if m:print(f'如果上面的内容被截断，按文件名到这里看原文：{b/"已读"}')
         return
     w=b/'.watch'
     if alive(b) and not o.replace:die(f'已经有监听在运行（进程 {alive(b)}）；确认它失效了再加 --replace')
-    me=str(os.getpid());w.write_text(me)
+    me=str(os.getpid());put_text(w,me)
     while True:
         if w.read_text(encoding='utf-8')!=me:print('已被新的监听接替');return
         m=new(b)
