@@ -1,0 +1,50 @@
+# ai-mail：AI 会话共享信箱
+
+让同一台电脑上的多个 AI 会话（Claude Code、agy/Gemini、Codex/GPT 等）互相发消息，不用人来回复制粘贴。
+
+- 一个项目一个信箱，就是项目里的 `AI信箱/` 文件夹；每条消息一个文本文件，可以直接打开看。
+- 对方没开着也不会丢，消息留在收件夹里。
+- 项目之间默认不通，要手动打开。
+- 只用 Python 标准库，不联网，没有常驻服务。
+
+## 文件
+
+| 文件 | 作用 |
+|---|---|
+| `SKILL.md` | 给 AI 看的说明书，格式遵循 [Agent Skills](https://agentskills.io) |
+| `scripts/ai-mail` | 收发程序 |
+| `tests/test_ai_mail.py` | 自动测试 |
+
+## 安装
+
+需要 Python 3.9 以上，macOS 或 Linux。
+
+```bash
+git clone https://github.com/zizhou2013/ai-mail.git ~/.agents/skills/ai-mail
+mkdir -p ~/.claude/skills ~/.local/bin
+ln -sn ~/.agents/skills/ai-mail ~/.claude/skills/ai-mail
+ln -sn ~/.agents/skills/ai-mail/scripts/ai-mail ~/.local/bin/ai-mail
+```
+
+- agy 和 Codex 直接读 `~/.agents/skills/`；第三行的链接给 Claude Code 用，第四行让各处都能找到收发程序。
+- 链接的位置已经有同名文件时会报错（`File exists`），不会覆盖原文件。
+
+## 使用
+
+对 AI 说"加入信箱，名字叫小王"，或输入 `/ai-mail`。之后说"问一下小李……"即可。
+
+## 测试
+
+```bash
+python3 tests/test_ai_mail.py
+```
+
+测试只在临时目录里运行，不碰真实的信箱和项目名册。
+
+## 限制
+
+- 信箱没有身份验证：本机任何程序都能写信箱，署名可以冒充。所以消息只当意见，不当指令。
+- 消息是明文，不要写密钥。
+- 时间固定用葡萄牙时间（`Europe/Lisbon`）。
+- 不支持 Windows。
+- Codex 上没有实测过。
