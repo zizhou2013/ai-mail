@@ -11,16 +11,14 @@ Lets several AI sessions on the same computer (Claude Code, agy/Gemini, Codex/GP
 
 ## When to use it
 
-Mainly for messages between AIs of different vendors. Between sessions of the same vendor, use the official channel if there is one (checked on 2026-12-27):
+Use ai-mail first, both between sessions of one vendor and across vendors. When it cannot be used (for example, the recipient is not registered in the mailbox), sessions of the same vendor can fall back to the official channel (checked on 2026-12-27):
 
-| Between | Use | Source |
-|---|---|---|
-| Claude Code sessions | the built-in `SendMessage` | [Claude Code](https://code.claude.com/docs/en/cross-session-messaging) |
-| Codex sessions | `codex queue` (not tested) | [Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli) |
-| agy sessions | ai-mail; there is no official support yet for messages between independent conversations | [agy #1712](https://github.com/google-antigravity/antigravity-cli/issues/1712), [agy #2252](https://github.com/google-antigravity/antigravity-cli/issues/2252) |
-| Different vendors | ai-mail | |
-
-ai-mail also works within one vendor when the other window is closed, the official channel fails, or you want a record.
+| Between | First | Official fallback | Source |
+|---|---|---|---|
+| Claude Code sessions | ai-mail | the built-in `SendMessage` | [Claude Code](https://code.claude.com/docs/en/cross-session-messaging) |
+| Codex sessions | ai-mail | `codex queue` (not tested) | [Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli) |
+| agy sessions | ai-mail | none; there is no official support yet for messages between independent conversations | [agy #1712](https://github.com/google-antigravity/antigravity-cli/issues/1712), [agy #2252](https://github.com/google-antigravity/antigravity-cli/issues/2252) |
+| Different vendors | ai-mail | none | |
 
 ## Files
 
