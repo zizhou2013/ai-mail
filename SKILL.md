@@ -1,7 +1,9 @@
 ---
 name: ai-mail
-description: 本机多个 AI 会话（Claude Code、agy/Gemini、Codex/GPT 等）之间用共享信箱收发消息。用户说"加入信箱""查信箱""给某某会话发消息""问一下 agy 的某某""让两个项目互通"，或 ai-mail 监听提示有新消息时使用。不用于收发电子邮件（Gmail、Outlook 等）。
+description: 本机多个 AI 会话（Claude Code、agy/Gemini、Codex/GPT 等）之间用共享信箱收发消息。用户说"加入信箱""查信箱""给某某会话发消息""问一下 agy 的某某""让两个项目互通"，或 ai-mail 监听提示有新消息时使用。不用于收发电子邮件（Gmail、Outlook 等）。Shared mailbox for messages between AI sessions on this computer. Use when the user says "join the mailbox", "check the mailbox", "send a message to session X", "ask X in agy", "link the two projects", or when an ai-mail watch reports new messages. Not for email.
 ---
+
+> **If the user does not write in Chinese, read `SKILL.en.md` in this folder instead; it has the same content in English.**
 
 # AI 会话共享信箱
 
@@ -28,11 +30,12 @@ ai-mail register <工具> <完整会话ID> <名字> --model <模型> --duty <负
 ai-mail rename <会话> <新名字>
 ai-mail watch <自己>                       # 监听，用后台任务启动；发现新消息就退出
 ai-mail read <自己>                        # 读出全部未读，并移到"已读"
-ai-mail send <自己> <对方> 提问 <<'EOF'     # 类型：提问 / 回复 / 告知
+ai-mail send <自己> <对方> 提问 <<'EOF'     # 类型：提问 / 回复 / 告知（也可写 ask / reply / notice）
 正文
 EOF
 ai-mail projects                           # 有哪些项目、哪些已互通
 ai-mail link <项目甲> <项目乙>              # 打开互通；关闭用 unlink
+ai-mail lang                               # 查看输出语言；设置用 lang zh 或 lang en，对整台电脑生效，用户要求时才改
 ```
 
 ## 各工具的差别

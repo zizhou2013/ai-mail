@@ -1,4 +1,5 @@
 """ai-mail 自动测试：全部在临时目录里运行，不碰真实的信箱和项目名册。"""
+import ast
 import json
 import os
 import re
@@ -11,6 +12,17 @@ from pathlib import Path
 
 PROG = Path(__file__).resolve().parent.parent / 'scripts' / 'ai-mail'
 A, B, C = 'aaaaaaaa-0000-1111', 'bbbbbbbb-0000-1111', 'cccccccc-0000-1111'
+
+
+# 文件名、文件夹名、JSON 键和存进登记表的内容是数据，两种语言都一样
+DATA = ('项目名册', '登记时间', '登记表', '按名字查看', 'AI信箱', '信箱', '曾用名', '读不出', '已读', '已发', '项目', '互通',
+        '名字', '位置', '编号', '工具', '模型', '负责', '提问', '回复', '告知', '来自', '发给', '（到 ')
+
+
+def untranslated(text):
+    for w in DATA:
+        text = text.replace(w, '')
+    return ''.join(re.findall('[\u4e00-\u9fff，。；：、]', text))
 
 
 class MailTest(unittest.TestCase):
@@ -193,6 +205,51 @@ class MailTest(unittest.TestCase):
                 err = self.run_fail(p3, 'list')
                 self.assertIn('没有信箱', err)
                 self.assertNotIn('系统提示', err)
+
+    def test_english_output(self):
+        p = self.root / 'demo'
+        p.mkdir()
+        self.assertIn('中文', self.run_ok(p, 'lang'))
+        self.assertIn('English', self.run_ok(p, 'lang', 'en'))
+        out = [self.run_ok(p, '-h'), self.run_ok(p, 'init'),
+               self.run_ok(p, 'register', 'Claude', 'dddddddd-1', 'Alex'),
+               self.run_ok(p, 'register', 'agy', 'eeeeeeee-1', 'Sam'),
+               self.run_ok(p, 'list'), self.run_ok(p, 'send', 'Alex', 'Sam', 'ask', body='What time is it?')]
+        mail = self.run_ok(p, 'read', 'Sam')
+        self.assertIn('Type: ask (reply needed)', mail)
+        self.assertIn('Total: 1 message(s)', mail)
+        self.assertIn('empty', self.run_fail(p, 'send', 'Alex', 'Sam', 'notice'))
+        self.assertIn('Error: session not registered', self.run_fail(p, 'read', 'nobody'))
+        self.assertIn('Only "ask" needs a reply', (p / 'demo-aimail' / 'README.md').read_text(encoding='utf-8'))
+        for text in (*out, mail):
+            self.assertEqual(untranslated(text), '', text)
+        self.run_ok(p, 'lang', 'zh')
+        self.assertIn('没有监听', self.run_ok(p, 'list'))
+        self.run_fail(p, 'lang', 'fr')
+
+    def test_languages_mix(self):
+        self.run_ok(self.p1, 'send', '小王', '小李', 'ask', body='第一条')
+        self.run_ok(self.p1, 'lang', 'en')
+        self.run_ok(self.p1, 'send', '小王', '小李', '告知', body='第二条')
+        self.run_ok(self.p1, 'lang', 'zh')
+        out = self.run_ok(self.p1, 'read', '小李')
+        self.assertIn('类型：提问（需要回复）', out)
+        self.assertIn('Type: notice (no reply needed)', out)
+        self.assertIn('共 2 条', out)
+
+    def test_every_message_has_both_languages(self):
+        tree = ast.parse(PROG.read_text(encoding='utf-8'))
+        done = {id(tree.body[0].value)}
+        for n in tree.body:
+            if isinstance(n, ast.Assign) and n.targets[0].id == 'README':
+                done.add(id(n.value))
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'L':
+                self.assertEqual(len(n.args), 2)
+                done.update(id(x) for x in ast.walk(n.args[0]))
+        missing = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                   and id(n) not in done and untranslated(n.value)]
+        self.assertEqual(missing, [])
 
     def test_rename_and_unique_names(self):
         self.run_ok(self.p1, 'rename', '小李', '老李')

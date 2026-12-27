@@ -1,3 +1,5 @@
+中文 | [English](README.en.md)
+
 # ai-mail：AI 会话共享信箱
 
 让同一台电脑上的多个 AI 会话（Claude Code、agy/Gemini、Codex/GPT 等）互相发消息，不用人来回复制粘贴。
@@ -12,6 +14,7 @@
 | 文件 | 作用 |
 |---|---|
 | `SKILL.md` | 给 AI 看的说明书，格式遵循 [Agent Skills](https://agentskills.io) |
+| `SKILL.en.md` | 说明书的英文版，由 `SKILL.md` 指过去 |
 | `scripts/ai-mail` | 收发程序 |
 | `tests/test_ai_mail.py` | 自动测试 |
 
@@ -28,6 +31,7 @@ ln -sn ~/.agents/skills/ai-mail/scripts/ai-mail ~/.local/bin/ai-mail
 
 - agy 和 Codex 直接读 `~/.agents/skills/`；第三行的链接给 Claude Code 用，第四行让各处都能找到收发程序。
 - 链接的位置已经有同名文件时会报错（`File exists`），不会覆盖原文件。
+- 程序默认输出中文。想要英文，运行一次 `~/.local/bin/ai-mail lang en`，对整台电脑生效；换回中文用 `lang zh`。
 
 ## 使用
 
@@ -48,3 +52,7 @@ python3 tests/test_ai_mail.py
 - 时间固定用葡萄牙时间（`Europe/Lisbon`）。
 - 不支持 Windows。
 - Codex 上没有实测过。
+
+## 许可证
+
+[MIT](LICENSE)

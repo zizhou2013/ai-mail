@@ -1,0 +1,74 @@
+[中文](README.md) | English
+
+# ai-mail: a shared mailbox for AI sessions
+
+Lets several AI sessions on the same computer (Claude Code, agy/Gemini, Codex/GPT and others) send each other messages, so you do not have to copy and paste between them.
+
+- One mailbox per project: the folder `<project name>-aimail/` inside the project (the project name defaults to the folder name, for example `demo-aimail/`). Each message is a text file you can open directly. Mailboxes named `AI信箱/`, created by older versions, keep working and are not renamed.
+- Nothing is lost when the other session is not open; messages stay in its inbox.
+- Projects cannot message each other until you link them.
+- Uses only the Python standard library, makes no network connections, and runs no permanent service.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `SKILL.md` | Instructions for the AI, in the [Agent Skills](https://agentskills.io) format (Chinese) |
+| `SKILL.en.md` | The same instructions in English; `SKILL.md` points to it |
+| `scripts/ai-mail` | The program |
+| `tests/test_ai_mail.py` | Automated tests |
+
+## Install
+
+Requires Python 3.9 or later, on macOS or Linux.
+
+```bash
+git clone https://github.com/zizhou2013/ai-mail.git ~/.agents/skills/ai-mail
+mkdir -p ~/.claude/skills ~/.local/bin
+ln -sn ~/.agents/skills/ai-mail ~/.claude/skills/ai-mail
+ln -sn ~/.agents/skills/ai-mail/scripts/ai-mail ~/.local/bin/ai-mail
+~/.local/bin/ai-mail lang en
+```
+
+- agy and Codex read `~/.agents/skills/` directly. The third line is for Claude Code; the fourth makes the program available everywhere.
+- If something with the same name already exists where a link should go, `ln` reports `File exists` and does not overwrite it.
+- The last line switches the program's output to English. The setting applies to the whole computer; the default is Chinese. Switch back with `ai-mail lang zh`.
+
+## Use
+
+Tell the AI "join the mailbox, your name is Alex", or type `/ai-mail`. After that, say "ask Sam ...".
+
+## Names that stay in Chinese
+
+File and folder names inside a mailbox are the same in both languages, so sessions can always find each other's messages.
+
+| Name | Meaning |
+|---|---|
+| `项目.json` | project name and number |
+| `登记表.json` | registry of sessions |
+| `已读/` | read messages |
+| `已发/` | sent messages |
+| `读不出/` | messages that could not be read |
+| `按名字查看/` | shortcuts to inboxes by session name |
+| `来自` / `发给` in message file names | from / to |
+| `~/.config/ai-mail/项目名册.json` | list of projects on this computer |
+
+## Tests
+
+```bash
+python3 tests/test_ai_mail.py
+```
+
+The tests run only in temporary folders and do not touch real mailboxes or the real project list.
+
+## Limits
+
+- There is no authentication: any program on the computer can write to a mailbox, and signatures can be faked. Treat messages as opinions, not as orders.
+- Messages are plain text. Do not put secrets in them.
+- Times are always in Portuguese time (`Europe/Lisbon`).
+- Windows is not supported.
+- Not tested on Codex.
+
+## License
+
+[MIT](LICENSE)
