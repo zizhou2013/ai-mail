@@ -5,6 +5,7 @@
   ai-mail init [--name 项目名]              在当前目录（项目根目录）建信箱 <项目名>-aimail/；项目名默认用文件夹名
   ai-mail register <工具> <完整会话ID> <名字> [--model 模型] [--duty 负责什么]
   ai-mail rename   <会话> <新名字>          只改登记表和快捷入口，信箱路径不变
+  ai-mail rebind   <会话> <新的完整会话ID>  会话换了 ID（如转到后台运行）时用：名字和所有消息转到新 ID 下，发给旧 ID 的消息仍能送到
   ai-mail list                              所有会话、是否在监听、未读数
   ai-mail send     <发件会话> <收件会话> <类型> [--re 原消息文件名]   正文从标准输入读
   ai-mail watch    <会话> [--replace]       一直等，有未读消息就退出（用后台任务启动）
@@ -26,6 +27,7 @@ Run it inside the project folder or any subfolder; it finds the project's mailbo
   ai-mail init [--name PROJECT]             create the mailbox <project name>-aimail/ in the current folder (project root); the name defaults to the folder name
   ai-mail register <tool> <full session ID> <name> [--model MODEL] [--duty DUTY]
   ai-mail rename   <session> <new name>     changes only the registry and the shortcuts; the inbox path stays the same
+  ai-mail rebind   <session> <new full ID>  use when a session's ID changed (e.g. it moved to the background): moves its name and all messages to the new ID; messages sent to the old ID still arrive
   ai-mail list                              all sessions, whether they are watching, unread counts
   ai-mail send     <from> <to> <type> [--re FILE]   the body is read from standard input; FILE is the original message's file name
   ai-mail watch    <session> [--replace]    wait, and exit when there is unread mail (start it as a background task)
@@ -63,6 +65,7 @@ README='''# AI 信箱
 ```
 - 消息文件名：`日期_时间_来自-工具-发件会话ID前8位.md`。文件名和信箱路径里都不放名字，所以改名不影响收发。
 - 改名：`ai-mail rename <会话> <新名字>`，不要手动改文件夹名。名字不能重复。
+- 会话换了 ID（如转到后台运行）：`ai-mail rebind <会话> <新的完整会话ID>`，消息会一起搬过去。
 
 ## 规则
 1. 收到消息后，先向用户标明发送者并复述原文，再处理。
@@ -101,6 +104,7 @@ File and folder names are always in Chinese, whatever the output language is.
 ```
 - Message file name: `date_time_来自-tool-first 8 characters of the sender's session ID.md` (来自 = from). File names and inbox paths contain no session names, so renaming does not affect delivery.
 - To rename: `ai-mail rename <session> <new name>`. Do not rename folders by hand. Names must be unique.
+- If a session's ID changed (for example, it moved to the background): `ai-mail rebind <session> <new full ID>`; its messages move along.
 
 ## Rules
 1. When a message arrives, first tell the user who sent it and quote the original text, then handle it.
@@ -130,13 +134,13 @@ IDS=r'[0-9A-Za-z-]{8,64}'
 # 信箱文件夹可能是随别人的项目一起下载来的，所以登记表不可信，也不跟随快捷链接
 def ok(s):return isinstance(s,str) and s==s.strip() and 0<len(s)<=40 and s[0]!='.' and s.isprintable() and not re.search(r'[/:\\]',s)
 def real(p):
-    if p.is_symlink():die(L(f'{p} 是快捷链接，不是真的文件夹，已停止',f'{p} is a symlink, not a real folder; stopped'))
+    if p.is_symlink():die(L(f'{p} 是快捷链接，不是真的文件或文件夹，已停止',f'{p} is a symlink, not a real file or folder; stopped'))
     return p
 def put_text(p,s,flag=os.O_TRUNC):
     with os.fdopen(os.open(p,os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW|flag,0o600),'w',encoding='utf-8') as f:f.write(s)
 def get_bytes(p):
     with os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW),'rb') as f:return f.read()
-def lock(p):return os.fdopen(os.open(p,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600),'r+')
+def lock(p):return os.fdopen(os.open(real(p),os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600),'r+')
 def line(s):return ''.join(c if c.isprintable() or c=='\t' else ' ' for c in str(s))
 def use(p):
     global ROOT,REG,LINKS
@@ -197,11 +201,26 @@ def load():
 @contextmanager
 def edit():
     with lock(ROOT/'.lock') as k:
-        fcntl.flock(k,fcntl.LOCK_EX);r=load();yield r
+        end=time.monotonic()+10
+        while True:
+            try:fcntl.flock(k,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+            except BlockingIOError:
+                if time.monotonic()>end:die(L('等了 10 秒，还有 read 或 send 没结束，没有改动；稍后重试','waited 10 seconds, but a read or send is still running; nothing was changed; try again later'))
+                time.sleep(0.05)
+        r=load();yield r
         write(REG,r);links(r)
+# 发信和读信时拿着共享锁，rebind 搬收件夹要等它们做完；进程结束时自动放开
+HELD=[]
+def hold():
+    k=lock(ROOT/'.lock');fcntl.flock(k,fcntl.LOCK_SH);HELD.append(k);return load()
 def box(r,i):
     b=real(real(ROOT/r[i]['工具'])/i)
     for x in('已读','已发','读不出'):real(b/x)
+    return b
+LOST=lambda:L('收件夹不见了，可能是换 ID 中途断了。如果这是你自己的会话，用上次的新 ID 重新运行 ai-mail rebind；否则告诉用户','inbox folder is missing; an ID change may have been interrupted. If this is your own session, run ai-mail rebind again with the same new ID; otherwise tell the user')
+def inbox(r,i):
+    b=box(r,i)
+    if not b.is_dir():die(f'{tag(r,i)}'+L('：',': ')+LOST())
     return b
 def links(r):
     real(LINKS).mkdir(exist_ok=True)
@@ -212,13 +231,20 @@ def clean(s,what):
     s=s.strip()
     if not ok(s):die(L(f'{what}不能为空、超过 40 字、以点开头，或含有 / : \\ 、换行和其他不可见字符',f'the {what} must not be empty, longer than 40 characters, start with a dot, or contain / : \\ , line breaks or other invisible characters'))
     return s
-def unique(r,n,me=''):
+def unique(r,n,me='',tip=''):
     for i,v in r.items():
-        if i!=me and v['名字']==n:die(L(f'名字"{n}"已被 {tag(r,i)} 使用，请换一个',f'the name "{n}" is already used by {tag(r,i)}; choose another'))
-def find(r,q):
-    m=[q] if q in r else [i for i,v in r.items() if v['名字']==q or (len(q)>=8 and i.startswith(q))]
+        if i!=me and v['名字']==n:die(L(f'名字"{n}"已被 {tag(r,i)} 使用，请换一个',f'the name "{n}" is already used by {tag(r,i)}; choose another')+tip)
+def past(v):return [x for x in v['曾用ID'] if isinstance(x,str)] if isinstance(v.get('曾用ID'),list) else []
+# 换掉的旧 ID 只在 to=True（当收件人）时还能用；旧会话不能拿它继续读信
+def find(r,q,to=False):
+    hit=lambda i:i==q or (len(q)>=8 and i.startswith(q))
+    m=[q] if q in r else [i for i,v in r.items() if v['名字']==q or hit(i)]
+    if not m:
+        old=[i for i,v in r.items() if any(map(hit,past(v)))]
+        if to:m=old
+        elif old:die(L(f'{q} 是 {tag(r,old[0])} 换掉的旧 ID。如果你就是它，请用新 ID 或名字；如果你自己的 ID 没变，说明别的会话接管了这个收件夹，先告诉用户',f'{q} is an old ID of {tag(r,old[0])}. If that is you, use the new ID or the name; if your own ID has not changed, another session has taken over this inbox: tell the user first'))
     if len(m)==1:return m[0]
-    die(L(f'没有登记这个会话：{q}',f'session not registered: {q}') if not m else L(f'"{q}" 对应多个会话，请改用 ID：',f'"{q}" matches more than one session; use an ID instead: ')+L('、',', ').join(m))
+    die(L(f'没有登记这个会话：{q}',f'session not registered: {q}')+(L('。如果是你自己换了 ID（如转到后台运行），运行 ai-mail rebind <原来的名字> <新的完整 ID>','. If your own ID changed (e.g. you moved to the background), run ai-mail rebind <old name> <new full ID>') if re.fullmatch(IDS,q) and not to else '') if not m else L(f'"{q}" 对应多个会话，请改用 ID：',f'"{q}" matches more than one session; use an ID instead: ')+L('、',', ').join(m))
 def tag(r,i):return f"{r[i]['工具']} · {r[i]['名字']} · {i[:8]}"
 def new(b):return sorted(p for p in b.glob('*.md') if p.is_file() and not p.is_symlink())
 def alive(b):
@@ -229,6 +255,7 @@ def main():
     a=argparse.ArgumentParser(description=L(__doc__,DOC_EN),formatter_class=argparse.RawDescriptionHelpFormatter);s=a.add_subparsers(dest='c',required=True)
     p=s.add_parser('register');[p.add_argument(x) for x in('tool','id','name')];p.add_argument('--model',default='');p.add_argument('--duty',default='')
     p=s.add_parser('rename');p.add_argument('who');p.add_argument('name')
+    p=s.add_parser('rebind');p.add_argument('who');p.add_argument('id')
     p=s.add_parser('init');p.add_argument('--name',default='')
     s.add_parser('list');s.add_parser('projects')
     for c in('link','unlink'):p=s.add_parser(c);p.add_argument('a');p.add_argument('b')
@@ -270,23 +297,42 @@ def main():
         if not re.fullmatch(IDS,o.id):die(L('会话 ID 格式不对，要写完整 ID','invalid session ID; give the full ID'))
         with edit() as r:
             if o.id in r:die(L(f'这个 ID 已经登记过：{tag(r,o.id)}；改名请用 rename',f'this ID is already registered: {tag(r,o.id)}; use rename to change the name'))
-            unique(r,n)
+            unique(r,n,tip=L(f'。如果它就是你换 ID 之前的会话，不要换名字，运行 ai-mail rebind {n} {o.id}',f'. If that is you before your session ID changed, do not choose another name; run ai-mail rebind {n} {o.id}'))
+            was=[i for i,v in r.items() if o.id in past(v)]
             r[o.id]={'工具':t,'名字':n,'模型':o.model,'负责':o.duty,'曾用名':[],'登记时间':f'{today:%Y-%m-%d %H:%M}'}
             for x in('已读','已发'):(box(r,o.id)/x).mkdir(parents=True,exist_ok=True)
-        print(L('已登记','Registered'),tag(r,o.id));return
+        print(L('已登记','Registered'),tag(r,o.id))
+        for i in was:print(L(f'注意：这个 ID 以前属于 {tag(r,i)}；以后按这个 ID 发的消息归本会话',f'Note: this ID used to belong to {tag(r,i)}; messages sent to this ID now go to this session'))
+        return
     if o.c=='rename':
         n=clean(o.name,L('名字','session name'))
         with edit() as r:
             i=find(r,o.who);unique(r,n,i);old=r[i]['名字']
             if old!=n:r[i]['曾用名'].append(f'{old}（到 {today:%Y-%m-%d %H:%M}）');r[i]['名字']=n
         print(L(f'已改名：{old} → {n}，信箱路径不变',f'Renamed: {old} → {n}; the inbox path is unchanged'));return
-    r=load()
+    if o.c=='rebind':
+        if not re.fullmatch(IDS,o.id):die(L('会话 ID 格式不对，要写完整 ID','invalid session ID; give the full ID'))
+        with edit() as r:
+            i=find(r,o.who)
+            if o.id in r:die(L(f'这个 ID 已经登记过：{tag(r,o.id)}',f'this ID is already registered: {tag(r,o.id)}'))
+            a,b=box(r,i),real(ROOT/r[i]['工具']/o.id)
+            # 上次搬到一半中断时，旧文件夹已经不在、新文件夹已经在，这时只补登记
+            if not b.exists():
+                if not a.exists():die(L(f'新旧收件夹都找不到，没有改动，请告诉用户：{a}、{b}',f'neither the old nor the new inbox folder exists; nothing was changed; tell the user: {a}, {b}'))
+                try:(a/'.watch').unlink()
+                except OSError:pass
+                a.rename(b)
+            elif a.exists():die(L(f'{b} 已经存在，没有搬动',f'{b} already exists; nothing was moved'))
+            v=r[i];v['曾用ID']=[x for x in past(v) if x!=o.id]+[i]
+            n=[(o.id if k==i else k,x) for k,x in r.items()];r.clear();r.update(n)
+        print(L(f'已更换 ID：{i[:8]} → {tag(r,o.id)}，消息已一起搬过去；请重新启动 watch',f'ID changed: {i[:8]} → {tag(r,o.id)}; messages moved along; start watch again'));return
+    r=hold() if o.c=='list' else load()
     if o.c=='list':
         print(L('信箱：','Mailbox:'),ROOT,L('| 项目：','| project:'),info(ROOT)['名字'])
-        for i,v in r.items():b=box(r,i);print(f"{tag(r,i)} | {L('模型','model')} {line(v.get('模型') or L('未填','not set'))} | {L('监听中','watching') if alive(b) else L('没有监听','not watching')} | {L('未读','unread')} {len(new(b))} | {line(v.get('负责') or '')}\n    {b}")
+        for i,v in r.items():b=box(r,i);n=f"{L('未读','unread')} {len(new(b))}" if b.is_dir() else LOST();print(f"{tag(r,i)} | {L('模型','model')} {line(v.get('模型') or L('未填','not set'))} | {L('监听中','watching') if alive(b) else L('没有监听','not watching')} | {n} | {line(v.get('负责') or '')}\n    {b}")
         return
     if o.c=='send':
-        kind=next(k for k,v in TYPES.items() if o.type in(k,v));f=find(r,o.src);body=sys.stdin.buffer.read().decode('utf-8','replace').strip();mine=info(ROOT)['名字'];me=tag(r,f);src=f"{r[f]['工具']}-{f[:8]}";out=box(r,f)/'已发';back='';pre=''
+        kind=next(k for k,v in TYPES.items() if o.type in(k,v));body=sys.stdin.buffer.read().decode('utf-8','replace').strip();r=hold();f=find(r,o.src);mine=info(ROOT)['名字'];me=tag(r,f);src=f"{r[f]['工具']}-{f[:8]}";out=inbox(r,f)/'已发';back='';pre=''
         if not body:die(L('正文是空的','the message body is empty'))
         if o.re and not(o.re.isprintable() and re.fullmatch(r'[^/\\]{1,200}\.md',o.re)):die(L('--re 要写原消息的文件名（以 .md 结尾）','--re takes the file name of the original message (ending in .md)'))
         if '/' in o.dst:
@@ -295,11 +341,11 @@ def main():
                 v=b['项目'][j];there=at(v['位置'],j)
                 if sorted((pid,j)) not in b['互通']:die(L(f'{mine} 和 {v["名字"]} 没有互通；要用户同意后才能运行 ai-mail link {mine} {v["名字"]}',f'{mine} and {v["名字"]} are not linked; run ai-mail link {mine} {v["名字"]} only after the user agrees'))
                 if not there:die(L(f'{v["名字"]} 不在 {v["位置"]} 了；请到它的新位置运行一次 ai-mail list',f'{v["名字"]} is no longer at {v["位置"]}; run ai-mail list once in its new location'))
-                use(there);r=load();pre=v['名字']+' / ';me=f'{mine} / {me}';src=f'{mine}项目-{src}';back=L(f'回信地址：{mine}/{f[:8]}\n',f'Reply to: {mine}/{f[:8]}\n')
-        t=find(r,o.dst)
+                use(there);r=hold();pre=v['名字']+' / ';me=f'{mine} / {me}';src=f'{mine}项目-{src}';back=L(f'回信地址：{mine}/{f[:8]}\n',f'Reply to: {mine}/{f[:8]}\n')
+        t=find(r,o.dst,True)
         need=kind=='提问';when=f'{today:%Y-%m-%d %H:%M:%S}'
         head=f'【{me}】→【{pre}{tag(r,t)}】\n'+L(f"类型：{kind}{'（需要回复）' if need else '（不用回复）'}\n时间：{when}（葡萄牙）\n发件会话 ID：{f}\n",f"Type: {TYPES[kind]} ({'reply needed' if need else 'no reply needed'})\nTime: {when} (Portugal)\nSender session ID: {f}\n")+back+(L('回复的是：','In reply to: ')+o.re+'\n' if o.re else '')
-        b=box(r,t);now=f'{today:%Y-%m-%d_%H-%M-%S-%f}';text=head+'\n'+body+'\n'
+        b=inbox(r,t);now=f'{today:%Y-%m-%d_%H-%M-%S-%f}';text=head+'\n'+body+'\n'
         def put(d,base):
             n=0;tmp=d/f'.{uuid.uuid4().hex}.tmp';put_text(tmp,text,os.O_EXCL)
             while True:
@@ -309,7 +355,8 @@ def main():
             tmp.unlink();return g.name
         print(L('已送达','Delivered'),put(b,f'{now}_来自-{src}'));print(L('对方正在监听','The recipient is watching') if alive(b) else L('注意：对方没有开监听，要等它重新开启才会看到','Note: the recipient is not watching; it will see this only after it starts watching again'))
         out.mkdir(exist_ok=True);put(out,f"{now}_发给-{pre.replace(' / ','项目-')}{r[t]['工具']}-{t[:8]}");return
-    i=find(r,o.who);b=box(r,i)
+    if o.c in('read','watch'):r=hold()
+    i=find(r,o.who);b=inbox(r,i)
     if o.c=='read':
         m=new(b);bad=0
         for p in m:
@@ -323,10 +370,21 @@ def main():
         return
     w=b/'.watch'
     if alive(b) and not o.replace:die(L(f'已经有监听在运行（进程 {alive(b)}）；确认它失效了再加 --replace',f'a watch is already running (process {alive(b)}); add --replace only if you are sure it is dead'))
-    me=str(os.getpid());put_text(w,me)
+    me=str(os.getpid());put_text(w,me);HELD.pop().close()
+    def gone():
+        # 等 rebind 做完再看登记表；整个项目搬走时锁文件也打不开
+        try:r=hold()
+        except OSError:r={i:0}
+        if i in r:print(L('监听标记不见了（项目可能搬了位置），监听停止；请重新启动 watch','The watch marker is gone (the project may have moved), so this watch stopped; start watch again'))
+        else:print(L('这个收件夹已转到新 ID，监听停止。如果是你换了 ID，用新 ID 或名字重新启动 watch；如果你自己的 ID 没变，说明别的会话接管了收件夹，先告诉用户，不要重新监听','This inbox has moved to a new ID, so this watch stopped. If your ID changed, start watch again with the new ID or the name; if your own ID has not changed, another session has taken over this inbox: tell the user first and do not start watch again'))
     while True:
-        if w.read_text(encoding='utf-8')!=me:print(L('已被新的监听接替','Replaced by a newer watch'));return
+        try:owner=w.read_text(encoding='utf-8')
+        except FileNotFoundError:gone();return
+        if owner!=me:print(L('已被新的监听接替','Replaced by a newer watch'));return
         m=new(b)
-        if m:w.unlink();print(L(f'{tag(load(),i)} 有 {len(m)} 条新消息。先运行：ai-mail read {i[:8]}，处理后重新启动 watch',f'{tag(load(),i)} has {len(m)} new message(s). Run ai-mail read {i[:8]} first, then start watch again'));return
+        if m:
+            w.unlink(missing_ok=True);r=load()
+            if i not in r:gone();return
+            print(L(f'{tag(r,i)} 有 {len(m)} 条新消息。先运行：ai-mail read {i[:8]}，处理后重新启动 watch',f'{tag(r,i)} has {len(m)} new message(s). Run ai-mail read {i[:8]} first, then start watch again'));return
         time.sleep(2)
 main()

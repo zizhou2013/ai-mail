@@ -9,6 +9,19 @@
 - 项目之间默认不通，要手动打开。
 - 只用 Python 标准库，不联网，没有常驻服务。
 
+## 什么时候用它
+
+主要用于不同家的 AI 之间通信。同一家的会话之间，官方支持就用官方的（2026-12-27 查证）：
+
+| 谁和谁 | 用什么 | 依据 |
+|---|---|---|
+| Claude Code 之间 | 自带的 `SendMessage` | [Claude Code](https://code.claude.com/docs/en/cross-session-messaging) |
+| Codex 之间 | `codex queue`（未实测） | [Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli) |
+| agy 之间 | ai-mail，官方还不支持独立会话互发 | [agy #1712](https://github.com/google-antigravity/antigravity-cli/issues/1712)、[agy #2252](https://github.com/google-antigravity/antigravity-cli/issues/2252) |
+| 不同家之间 | ai-mail | |
+
+对方窗口没开、官方通道发不了，或需要留底时，同一家之间也可以用 ai-mail。
+
 ## 文件
 
 | 文件 | 作用 |

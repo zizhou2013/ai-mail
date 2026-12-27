@@ -1,5 +1,6 @@
 """ai-mail 自动测试：全部在临时目录里运行，不碰真实的信箱和项目名册。"""
 import ast
+import fcntl
 import json
 import os
 import re
@@ -15,7 +16,7 @@ A, B, C = 'aaaaaaaa-0000-1111', 'bbbbbbbb-0000-1111', 'cccccccc-0000-1111'
 
 
 # 文件名、文件夹名、JSON 键和存进登记表的内容是数据，两种语言都一样
-DATA = ('项目名册', '登记时间', '登记表', '按名字查看', 'AI信箱', '信箱', '曾用名', '读不出', '已读', '已发', '项目', '互通',
+DATA = ('项目名册', '登记时间', '登记表', '按名字查看', 'AI信箱', '信箱', '曾用名', '曾用ID', '读不出', '已读', '已发', '项目', '互通',
         '名字', '位置', '编号', '工具', '模型', '负责', '提问', '回复', '告知', '来自', '发给', '（到 ')
 
 
@@ -127,7 +128,9 @@ class MailTest(unittest.TestCase):
         (mail / '.lock').unlink()
         (mail / '.lock').symlink_to(secret)
         self.run_fail(self.p1, 'rename', '小李', '老李')
+        self.assertIn('快捷链接', self.run_fail(self.p1, 'read', '小李'))
         self.assertEqual(secret.read_text(encoding='utf-8'), '机密内容')
+        (mail / '.lock').unlink()
         (box / '已读').rmdir()
         (box / '已读').symlink_to(self.root)
         self.assertIn('快捷链接', self.run_fail(self.p1, 'read', '小李'))
@@ -250,6 +253,142 @@ class MailTest(unittest.TestCase):
         missing = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                    and id(n) not in done and untranslated(n.value)]
         self.assertEqual(missing, [])
+
+    def test_rebind_moves_everything(self):
+        new = 'dddddddd-0000-1111'
+        self.run_ok(self.p1, 'send', '小王', '小李', '告知', body='读过的')
+        self.run_ok(self.p1, 'read', '小李')
+        self.run_ok(self.p1, 'send', '小李', '小王', '告知', body='发出的')
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='还没读')
+        self.assertIn('Gemini · 小李 · dddddddd', self.run_ok(self.p1, 'rebind', '小李', new))
+        tool = self.p1 / '甲-aimail' / 'Gemini'
+        self.assertFalse((tool / B).exists())
+        self.assertEqual([len(list((tool / new / x).glob('*.md'))) for x in ('', '已读', '已发')], [1, 1, 1])
+        self.assertEqual(os.readlink(self.p1 / '甲-aimail' / '按名字查看' / 'Gemini_小李_dddddddd'), f'../Gemini/{new}')
+        self.run_ok(self.p1, 'send', '小王', B[:8], '告知', body='按旧 ID 发')
+        out = self.run_ok(self.p1, 'read', new[:8])
+        self.assertIn('还没读', out)
+        self.assertIn('按旧 ID 发', out)
+        self.run_ok(self.p1, 'rebind', '小李', B)
+        self.assertIn('Gemini · 小李 · bbbbbbbb', self.run_ok(self.p1, 'list'))
+
+    def test_rebind_rejects(self):
+        self.assertIn('已经登记过', self.run_fail(self.p1, 'rebind', '小李', A))
+        self.assertIn('已经登记过', self.run_fail(self.p1, 'rebind', '小李', B))
+        self.assertIn('格式不对', self.run_fail(self.p1, 'rebind', '小李', '../../x'))
+        self.assertIn('没有登记', self.run_fail(self.p1, 'rebind', '没有', 'dddddddd-1'))
+        tool = self.p1 / '甲-aimail' / 'Gemini'
+        (tool / 'dddddddd-1').mkdir()
+        (tool / B / '.watch').write_text('1', encoding='utf-8')
+        self.assertIn('已经存在', self.run_fail(self.p1, 'rebind', '小李', 'dddddddd-1'))
+        self.assertTrue((tool / B / '.watch').exists())
+        (tool / 'eeeeeeee-1').symlink_to(self.root)
+        self.assertIn('快捷链接', self.run_fail(self.p1, 'rebind', '小李', 'eeeeeeee-1'))
+        self.assertTrue((tool / B / '已读').is_dir())
+        self.assertIn('bbbbbbbb', self.run_ok(self.p1, 'list'))
+
+    def test_rebind_resumes_after_interruption(self):
+        tool = self.p1 / '甲-aimail' / 'Gemini'
+        self.run_ok(self.p1, 'send', '小王', '小李', '告知', body='别丢')
+        (tool / B).rename(tool / 'dddddddd-1')
+        self.run_ok(self.p1, 'rebind', '小李', 'dddddddd-1')
+        self.assertIn('别丢', self.run_ok(self.p1, 'read', '小李'))
+
+    def test_rebind_stops_old_watch(self):
+        w = subprocess.Popen([sys.executable, str(PROG), 'watch', '小李'], cwd=self.p1, env=self.env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
+        try:
+            flag = self.p1 / '甲-aimail' / 'Gemini' / B / '.watch'
+            end = time.time() + 10
+            while not (flag.exists() and flag.read_text()) and time.time() < end:
+                time.sleep(0.1)
+            self.run_ok(self.p1, 'rebind', '小李', 'dddddddd-1')
+            self.assertIn('没有监听', self.run_ok(self.p1, 'list').split('小李')[1])
+            out, err = w.communicate(timeout=10)
+            self.assertIn('已转到新 ID', out)
+            self.assertEqual((w.returncode, err), (0, ''))
+        finally:
+            if w.poll() is None:
+                w.kill()
+                w.communicate()
+
+    def test_old_id_cannot_read_after_rebind(self):
+        self.run_ok(self.p1, 'rebind', '小李', 'dddddddd-1')
+        self.run_ok(self.p1, 'send', '小王', '小李', '告知', body='给新会话')
+        for args in (('read', B[:8]), ('watch', B), ('send', B[:8], '小王', '告知')):
+            self.assertIn('接管', self.run_fail(self.p1, *args, body='x'))
+        self.assertIn('以前属于', self.run_ok(self.p1, 'register', 'Gemini', B, '旧会话'))
+        self.assertIn('共 0 条', self.run_ok(self.p1, 'read', '旧会话'))
+        self.assertIn('给新会话', self.run_ok(self.p1, 'read', '小李'))
+
+    def test_errors_point_to_rebind(self):
+        err = self.run_fail(self.p1, 'register', 'agy', 'dddddddd-1', '小李')
+        self.assertIn('ai-mail rebind 小李 dddddddd-1', err)
+        self.assertIn('rebind', self.run_fail(self.p1, 'read', 'dddddddd'))
+        self.assertNotIn('rebind', self.run_fail(self.p1, 'send', '小王', 'dddddddd', '告知', body='x'))
+
+    def test_interrupted_rebind_is_reported(self):
+        tool = self.p1 / '甲-aimail' / 'Gemini'
+        (tool / B).rename(tool / 'dddddddd-1')
+        self.assertIn('不见了', self.run_ok(self.p1, 'list'))
+        self.assertIn('不见了', self.run_fail(self.p1, 'read', '小李'))
+        self.assertIn('不见了', self.run_fail(self.p1, 'send', '小王', '小李', '告知', body='x'))
+        self.assertIn('不见了', self.run_fail(self.p1, 'send', '小李', '小王', '告知', body='x'))
+        self.assertIn('共 0 条', self.run_ok(self.p1, 'read', '小王'))
+        err = self.run_fail(self.p1, 'rebind', '小李', 'eeeeeeee-1')
+        self.assertIn('都找不到', err)
+        self.assertNotIn('Traceback', err)
+
+    def test_rebind_with_odd_watch_marker(self):
+        (self.p1 / '甲-aimail' / 'Gemini' / B / '.watch').mkdir()
+        self.run_ok(self.p1, 'rebind', '小李', 'dddddddd-1')
+        self.assertIn('共 0 条', self.run_ok(self.p1, 'read', '小李'))
+
+    def test_watch_marker_lost_is_not_a_new_id(self):
+        w = subprocess.Popen([sys.executable, str(PROG), 'watch', '小李'], cwd=self.p1, env=self.env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
+        try:
+            flag = self.p1 / '甲-aimail' / 'Gemini' / B / '.watch'
+            end = time.time() + 10
+            while not (flag.exists() and flag.read_text()) and time.time() < end:
+                time.sleep(0.1)
+            self.p1.rename(self.root / '搬走')
+            out, err = w.communicate(timeout=10)
+            self.assertIn('可能搬了位置', out)
+            self.assertEqual((w.returncode, err), (0, ''))
+        finally:
+            if w.poll() is None:
+                w.kill()
+                w.communicate()
+
+    def test_rebind_gives_up_when_a_reader_hangs(self):
+        with open(self.p1 / '甲-aimail' / '.lock') as k:
+            fcntl.flock(k, fcntl.LOCK_SH)
+            self.assertIn('没有改动', self.run_fail(self.p1, 'rebind', '小李', 'dddddddd-1'))
+        self.assertIn('bbbbbbbb', self.run_ok(self.p1, 'list'))
+        self.run_ok(self.p1, 'rebind', '小李', 'dddddddd-1')
+
+    def test_no_message_lost_while_rebinding(self):
+        self.run_ok(self.p1, 'link', '甲', '乙')
+        jobs = [(self.p1, '小王', '小李')] * 12 + [(self.p2, '小张', '甲/小李')] * 12
+        procs = []
+        for k, (cwd, src, dst) in enumerate(jobs):
+            p = subprocess.Popen([sys.executable, str(PROG), 'send', src, dst, '告知'], cwd=cwd, env=self.env,
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 text=True, encoding='utf-8')
+            p.stdin.write(f'第{k}条。')
+            p.stdin.close()
+            p.stdin = None
+            procs.append(p)
+            if k % 3 == 0:
+                self.run_ok(self.p1, 'rebind', '小李', f'dddddddd-{k}')
+        for p in procs:
+            out, err = p.communicate(timeout=20)
+            self.assertEqual(p.returncode, 0, err)
+        out = self.run_ok(self.p1, 'read', '小李')
+        self.assertIn(f'共 {len(jobs)} 条', out)
+        for k in range(len(jobs)):
+            self.assertIn(f'第{k}条。', out)
 
     def test_rename_and_unique_names(self):
         self.run_ok(self.p1, 'rename', '小李', '老李')

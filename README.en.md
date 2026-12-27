@@ -9,6 +9,19 @@ Lets several AI sessions on the same computer (Claude Code, agy/Gemini, Codex/GP
 - Projects cannot message each other until you link them.
 - Uses only the Python standard library, makes no network connections, and runs no permanent service.
 
+## When to use it
+
+Mainly for messages between AIs of different vendors. Between sessions of the same vendor, use the official channel if there is one (checked on 2026-12-27):
+
+| Between | Use | Source |
+|---|---|---|
+| Claude Code sessions | the built-in `SendMessage` | [Claude Code](https://code.claude.com/docs/en/cross-session-messaging) |
+| Codex sessions | `codex queue` (not tested) | [Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli) |
+| agy sessions | ai-mail; there is no official support yet for messages between independent conversations | [agy #1712](https://github.com/google-antigravity/antigravity-cli/issues/1712), [agy #2252](https://github.com/google-antigravity/antigravity-cli/issues/2252) |
+| Different vendors | ai-mail | |
+
+ai-mail also works within one vendor when the other window is closed, the official channel fails, or you want a record.
+
 ## Files
 
 | File | Purpose |
