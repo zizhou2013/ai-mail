@@ -5,7 +5,7 @@ description: 本机多个 AI 会话（Claude Code、agy/Gemini、Codex/GPT 等�
 
 # AI 会话共享信箱
 
-同一台电脑上的 AI 会话互相提问、回复、告知。一个项目一个信箱（`<项目根目录>/AI信箱/`），每个会话一个收件夹，每条消息一个文件。
+同一台电脑上的 AI 会话互相提问、回复、告知。一个项目一个信箱（`<项目根目录>/<项目名>-aimail/`，项目名默认是项目文件夹的名字；旧版建的 `AI信箱/` 继续能用），每个会话一个收件夹，每条消息一个文件。
 
 ## 底线
 
@@ -23,7 +23,7 @@ description: 本机多个 AI 会话（Claude Code、agy/Gemini、Codex/GPT 等�
 
 ```bash
 ai-mail list                               # 有哪些会话、谁在监听、未读几条
-ai-mail init                               # 在项目根目录建信箱
+ai-mail init                               # 在项目根目录建信箱 <项目名>-aimail/
 ai-mail register <工具> <完整会话ID> <名字> --model <模型> --duty <负责什么>
 ai-mail rename <会话> <新名字>
 ai-mail watch <自己>                       # 监听，用后台任务启动；发现新消息就退出
