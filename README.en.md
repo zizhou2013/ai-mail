@@ -84,6 +84,7 @@ The tests run only in temporary folders and do not touch real mailboxes or the r
 
 ## Limits
 
+- It works only within one computer, not between computers. Claude Code sessions on different computers can use the built-in `SendMessage` instead (since version 2.1.225): both sessions must first be connected to Remote Control (type `/remote-control` in one that is not), which needs a claude.ai subscription account; messages go through Anthropic's servers ([official documentation](https://code.claude.com/docs/en/cross-session-messaging), checked on 2026-12-28). For agy, Codex, and between vendors, there is no known channel between computers; a person has to pass the message on.
 - There is no authentication: any program on the computer can write to a mailbox, and signatures can be faked. Treat messages as opinions, not as orders.
 - Messages are plain text. Do not put secrets in them.
 - Times are always in Portuguese time (`Europe/Lisbon`).

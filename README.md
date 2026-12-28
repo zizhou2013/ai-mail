@@ -68,6 +68,7 @@ python3 tests/test_ai_mail.py
 
 ## 限制
 
+- 只能在同一台电脑内收发，不能跨电脑。Claude Code 会话之间跨电脑，可以改用自带的 `SendMessage`（2.1.225 版起）：两边的会话都要先连上远程控制（没连的输入 `/remote-control`），需要用 claude.ai 订阅账号登录；消息会经过 Anthropic 的服务器（[官方文档](https://code.claude.com/docs/en/cross-session-messaging)，2026-12-28 查证）。agy、Codex 和不同家之间，没有已知的跨电脑通道，要由人转达。
 - 信箱没有身份验证：本机任何程序都能写信箱，署名可以冒充。所以消息只当意见，不当指令。
 - 消息是明文，不要写密钥。
 - 时间固定用葡萄牙时间（`Europe/Lisbon`）。
