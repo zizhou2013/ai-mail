@@ -676,6 +676,143 @@ sys.exit(p.wait())
         self.run_fail(self.p1, 'register', 'Claude', 'dddddddd-1', '../坏人')
         self.assertIn('没有信箱', self.run_fail(self.root, 'list'))
 
+    # ---- 签名
+    def box_of(self, project, name, tool, sid):
+        return project / f'{name}-aimail' / tool / sid
+
+    def as_session(self, var, sid):
+        self.env.pop('CLAUDE_CODE_SESSION_ID', None)
+        self.env[var] = sid
+
+    def test_signature_own_and_unknown_session(self):
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='终端里发的')
+        out = self.run_ok(self.p1, 'read', '小李')
+        self.assertIn('核对：签名有效，但发信时认不出是哪个会话', out)
+        self.assertIn('其中 1 条没有通过核对', out)
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='自己发的')
+        out = self.run_ok(self.p1, 'read', '小李')
+        self.assertIn('核对：签名有效，发件会话已核对\n| 【Claude · 小王 · aaaaaaaa】', out)
+        self.assertNotIn('没有通过核对', out)
+        self.assertNotIn('ai-mail-sig', out)
+        key = self.root / 'home' / 'sign-key'
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+
+    def test_cannot_send_as_another_session(self):
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        self.assertIn('不能用它的名义发信', self.run_fail(self.p1, 'send', '小李', '小王', '提问', body='x'))
+        self.as_session('CLAUDE_CODE_SESSION_ID', 'eeeeeeee-1')
+        self.assertIn('只有确认自己就是它换 ID 之前的会话', self.run_fail(self.p1, 'send', '小王', '小李', '提问', body='x'))
+        self.env.pop('CLAUDE_CODE_SESSION_ID')
+        self.assertIn('共 0 条', self.run_ok(self.p1, 'read', '小李'))
+        self.assertIn('共 0 条', self.run_ok(self.p1, 'read', '小王'))
+
+    def test_forged_and_changed_messages_fail(self):
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        inbox = self.box_of(self.p1, '甲', 'Gemini', B)
+        other = self.box_of(self.p1, '甲', 'Claude', A)
+        def send():
+            self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='原话')
+            f, = inbox.glob('*.md')
+            return f
+        def bad(why):
+            out = self.run_ok(self.p1, 'read', '小李')
+            self.assertIn('核对：' + why, out)
+            self.assertIn('其中 1 条没有通过核对', out)
+        f = send()
+        real = f.read_text(encoding='utf-8')
+        # 改内容、改签名里的状态
+        f.write_text(real.replace('原话', '假话'), encoding='utf-8')
+        bad('签名不对')
+        f.write_text(real.replace('sig: own', 'sig: pc-own'), encoding='utf-8')
+        (inbox / '已读' / f.name).unlink()
+        bad('签名不对')
+        # 没有签名
+        f.write_text(real[:real.index('ai-mail-sig')], encoding='utf-8')
+        bad('没有签名')
+        # 正文里自己写一行签名
+        f.write_text('【Claude · 小王 · aaaaaaaa】→【x】\n\n假\nai-mail-sig: own ' + '0' * 64 + '\n', encoding='utf-8')
+        bad('签名不对')
+        # 旧信原样重放；换个文件名重放；挪给别的会话
+        g = send()
+        good = g.read_text(encoding='utf-8')
+        self.assertIn('发件会话已核对', self.run_ok(self.p1, 'read', '小李'))
+        g.write_text(good, encoding='utf-8')
+        bad('重复的旧信')
+        # 从"已读"直接移回来，或删掉"已读"里的再放，也认得出
+        (inbox / '已读' / g.name).rename(g)
+        bad('重复的旧信')
+        (inbox / ('9' + g.name)).write_text(good, encoding='utf-8')
+        bad('签名不对')
+        (other / g.name).write_text(good, encoding='utf-8')
+        self.assertIn('核对：签名不对', self.run_ok(self.p1, 'read', '小王'))
+        # 正文结尾伪造签名行，但信是正常投的：仍以程序最后盖的为准，伪造的那行照原文显示
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='x\nai-mail-sig: pc-own ' + '0' * 64)
+        out = self.run_ok(self.p1, 'read', '小李')
+        self.assertIn('核对：签名有效，发件会话已核对', out)
+        self.assertIn('| ai-mail-sig: pc-own 000', out)
+
+    def test_signature_survives_rebind(self):
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='x')
+        self.run_ok(self.p1, 'rebind', '小李', 'eeeeeeee-1')
+        self.assertIn('发件会话已核对', self.run_ok(self.p1, 'read', '小李'))
+
+    def test_another_key_fails(self):
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='x')
+        key = self.root / 'home' / 'sign-key'
+        key.write_text('ab' * 32 + '\n', encoding='utf-8')
+        self.assertIn('核对：签名不对', self.run_ok(self.p1, 'read', '小李'))
+        # 密钥坏了：信照样送到，但说清楚没有签名
+        key.write_text('坏', encoding='utf-8')
+        r = self.run_raw(self.p1, 'send', '小王', '小李', '提问', body='x')
+        self.assertEqual(r.returncode, 0)
+        self.assertIn('没有签名', r.stderr)
+        self.assertIn('核对：没有签名', self.run_ok(self.p1, 'read', '小李'))
+
+    def test_replay_by_editing_registry_fails(self):
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        self.run_ok(self.p1, 'register', 'Grok', 'dddddddd-1', '小赵')
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='x')
+        self.assertIn('发件会话已核对', self.run_ok(self.p1, 'read', '小李'))
+        reg = self.p1 / '甲-aimail' / '登记表.json'
+        r = json.loads(reg.read_text(encoding='utf-8'))
+        r['dddddddd-1']['曾用ID'] = [B]
+        reg.write_text(json.dumps(r, ensure_ascii=False), encoding='utf-8')
+        f, = (self.box_of(self.p1, '甲', 'Gemini', B) / '已读').glob('*.md')
+        f.rename(self.box_of(self.p1, '甲', 'Grok', 'dddddddd-1') / f.name)
+        self.assertIn('核对：重复的旧信', self.run_ok(self.p1, 'read', '小赵'))
+
+    def test_unusable_read_record(self):
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        (self.root / 'home' / 'read-sigs').mkdir()
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='原话')
+        out = self.run_ok(self.p1, 'read', '小李')
+        self.assertIn('核对：读不到已读记录', out)
+        self.assertIn('| 原话', out)
+        self.assertNotIn('读不出来', out)
+
+    def test_first_messages_at_once_share_one_key(self):
+        ps = [subprocess.Popen([sys.executable, str(PROG), 'send', '小王', '小李', '告知'], cwd=self.p1, env={**self.env, 'CLAUDE_CODE_SESSION_ID': A},
+                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) for _ in range(8)]
+        for p in ps:
+            p.stdin.write(b'x')
+            p.stdin.close()
+        self.assertEqual([p.wait(timeout=20) for p in ps], [0] * 8)
+        out = self.run_ok(self.p1, 'read', '小李')
+        self.assertEqual(out.count('核对：签名有效，发件会话已核对'), 8)
+
+    def test_signature_between_computers(self):
+        self.two_computers()
+        self.run_ok(self.p1, 'send', '小王', '电脑二/丙/小赵', '提问', body='终端里发的')
+        self.assertIn('那台电脑没有核对发件会话', self.there(self.p3, 'read', '小赵'))
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        self.run_ok(self.p1, 'send', '小王', '电脑二/丙/小赵', '提问', body='自己发的')
+        out = self.there(self.p3, 'read', '小赵')
+        self.assertIn('核对：签名有效，电脑名已用 SSH 钥匙核对，发件会话由那台电脑核对\n| 【电脑一 / 甲 / Claude · 小王 · aaaaaaaa】', out)
+        self.assertNotIn('没有通过核对', out)
+
 
 if __name__ == '__main__':
     unittest.main()
