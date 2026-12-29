@@ -771,6 +771,82 @@ sys.exit(p.wait())
         self.assertIn('没有签名', r.stderr)
         self.assertIn('核对：没有签名', self.run_ok(self.p1, 'read', '小李'))
 
+    def test_unread_message_moved_by_editing_registry_fails(self):
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        self.run_ok(self.p1, 'register', 'Grok', 'dddddddd-1', '小赵')
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='x')
+        reg = self.p1 / '甲-aimail' / '登记表.json'
+        r = json.loads(reg.read_text(encoding='utf-8'))
+        r['dddddddd-1']['曾用ID'] = [B]
+        reg.write_text(json.dumps(r, ensure_ascii=False), encoding='utf-8')
+        f, = self.box_of(self.p1, '甲', 'Gemini', B).glob('*.md')
+        f.rename(self.box_of(self.p1, '甲', 'Grok', 'dddddddd-1') / f.name)
+        self.assertIn('核对：签名不对', self.run_ok(self.p1, 'read', '小赵'))
+
+    def test_rebind_does_not_bless_forged_messages(self):
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='原话')
+        f, = self.box_of(self.p1, '甲', 'Gemini', B).glob('*.md')
+        f.write_text(f.read_text(encoding='utf-8').replace('原话', '假话'), encoding='utf-8')
+        self.run_ok(self.p1, 'rebind', '小李', 'eeeeeeee-1')
+        self.assertIn('核对：签名不对', self.run_ok(self.p1, 'read', '小李'))
+
+    def test_rebind_does_not_bless_replayed_messages(self):
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        inbox = self.box_of(self.p1, '甲', 'Gemini', B)
+        self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='x')
+        self.run_ok(self.p1, 'read', '小李')
+        f, = (inbox / '已读').glob('*.md')
+        f.rename(inbox / f.name)
+        self.run_ok(self.p1, 'rebind', '小李', 'eeeeeeee-1')
+        out = self.run_ok(self.p1, 'read', '小李')
+        self.assertIn('核对：签名不对', out)
+        self.assertNotIn('签名有效', out)
+
+    def test_interrupted_read_is_not_a_replay(self):
+        self.as_session('CLAUDE_CODE_SESSION_ID', A)
+        for x in ('一', '二', '三'):
+            self.run_ok(self.p1, 'send', '小王', '小李', '提问', body=x)
+        r, w = os.pipe()
+        os.close(r)
+        p = subprocess.run([sys.executable, str(PROG), 'read', '小李'], cwd=self.p1, env=self.env, stdout=w, stderr=subprocess.DEVNULL, timeout=20)
+        os.close(w)
+        self.assertNotEqual(p.returncode, 0)
+        out = self.run_ok(self.p1, 'read', '小李')
+        self.assertEqual(out.count('核对：签名有效，发件会话已核对'), 3)
+        inbox = self.box_of(self.p1, '甲', 'Gemini', B)
+        for f in (inbox / '已读').glob('*.md'):
+            f.rename(inbox / f.name)
+        self.assertEqual(self.run_ok(self.p1, 'read', '小李').count('核对：重复的旧信'), 3)
+
+    def test_displayed_names_are_unique(self):
+        self.run_ok(self.p1, 'register', 'Claude', 'dddddddd-1', 'ai_mail')
+        self.assertIn('已被', self.run_fail(self.p1, 'register', 'Claude', 'eeeeeeee-1', 'ai·mail'))
+        self.assertIn('已被', self.run_fail(self.p1, 'rename', '小王', 'ai·mail'))
+        self.run_ok(self.p1, 'rename', 'ai_mail', 'ai·mail')
+
+    def test_send_to_displayed_name(self):
+        self.run_ok(self.p1, 'register', 'Claude', 'dddddddd-1', '小赵（备用）')
+        self.assertIn('小赵_备用_', self.run_ok(self.p1, 'list'))
+        for name in ('小赵（备用）', '小赵_备用_'):
+            self.run_ok(self.p1, 'send', '小王', name, '告知', body='x')
+        self.assertIn('共 2 条', self.run_ok(self.p1, 'read', 'dddddddd-1'))
+
+    def test_names_cannot_imitate_header(self):
+        bad = '小王 · aaaaaaaa】→【Claude'
+        self.run_ok(self.p1, 'register', 'Claude', 'dddddddd-1', bad)
+        self.as_session('CLAUDE_CODE_SESSION_ID', 'dddddddd-1')
+        self.run_ok(self.p1, 'send', bad, '小李', '提问', body='x')
+        out = self.run_ok(self.p1, 'read', '小李')
+        self.assertIn('| 【Claude · 小王 _ aaaaaaaa___Claude · dddddddd】→【Gemini · 小李 · bbbbbbbb】', out)
+
+    def test_names_cannot_imitate_header_between_computers(self):
+        self.two_computers()
+        bad = '小王 · aaaaaaaa】→【Claude'
+        self.run_ok(self.p1, 'register', 'Claude', 'dddddddd-1', bad)
+        self.run_ok(self.p1, 'send', bad, '电脑二/丙/小赵', '提问', body='x')
+        self.assertIn('| 【电脑一 / 甲 / Claude · 小王 _ aaaaaaaa___Claude · dddddddd】→【', self.there(self.p3, 'read', '小赵'))
+
     def test_replay_by_editing_registry_fails(self):
         self.as_session('CLAUDE_CODE_SESSION_ID', A)
         self.run_ok(self.p1, 'register', 'Grok', 'dddddddd-1', '小赵')
@@ -782,14 +858,14 @@ sys.exit(p.wait())
         reg.write_text(json.dumps(r, ensure_ascii=False), encoding='utf-8')
         f, = (self.box_of(self.p1, '甲', 'Gemini', B) / '已读').glob('*.md')
         f.rename(self.box_of(self.p1, '甲', 'Grok', 'dddddddd-1') / f.name)
-        self.assertIn('核对：重复的旧信', self.run_ok(self.p1, 'read', '小赵'))
+        self.assertIn('核对：签名不对', self.run_ok(self.p1, 'read', '小赵'))
 
     def test_unusable_read_record(self):
         self.as_session('CLAUDE_CODE_SESSION_ID', A)
         (self.root / 'home' / 'read-sigs').mkdir()
         self.run_ok(self.p1, 'send', '小王', '小李', '提问', body='原话')
         out = self.run_ok(self.p1, 'read', '小李')
-        self.assertIn('核对：读不到已读记录', out)
+        self.assertIn('核对：写不了已读记录', out)
         self.assertIn('| 原话', out)
         self.assertNotIn('读不出来', out)
 
