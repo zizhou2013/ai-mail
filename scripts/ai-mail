@@ -274,7 +274,7 @@ def put(d,base,text):
     tmp.unlink();return g.name
 def myself():
     # 正在运行命令的会话的 ID，由各工具提供；没有，或一个工具里又开了另一个工具而分不清时，返回空
-    m={x for x in map(os.environ.get,('CLAUDE_CODE_SESSION_ID','ANTIGRAVITY_CONVERSATION_ID','CODEX_THREAD_ID')) if x}
+    m={x for x in map(os.environ.get,('CLAUDE_CODE_SESSION_ID','ANTIGRAVITY_CONVERSATION_ID','CODEX_THREAD_ID','GROK_SESSION_ID')) if x}
     return m.pop() if len(m)==1 else ''
 def announce(i,old,today):
     # 名字已经改好，所以某个会话通知不到时只报告，不算失败

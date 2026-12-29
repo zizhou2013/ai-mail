@@ -2,7 +2,7 @@
 
 # ai-mail：AI 会话共享信箱
 
-让同一台电脑上的多个 AI 会话（Claude Code、agy/Gemini、Codex/GPT 等）互相发消息，不用人来回复制粘贴。
+让同一台电脑上的多个 AI 会话（Claude Code、agy/Gemini、Codex/GPT、Grok 等）互相发消息，不用人来回复制粘贴。
 
 - 一个项目一个信箱，就是项目里的 `<项目名>-aimail/` 文件夹（项目名默认是项目文件夹的名字，例如 `demo-aimail/`）；每条消息一个文本文件，可以直接打开看。旧版建的 `AI信箱/` 继续能用，不会自动改名。
 - 对方没开着也不会丢，消息留在收件夹里。
@@ -18,6 +18,7 @@
 | Claude Code 之间 | ai-mail | 自带的 `SendMessage` | [Claude Code](https://code.claude.com/docs/en/cross-session-messaging) |
 | Codex 之间 | ai-mail | `codex queue`（未实测） | [Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli) |
 | agy 之间 | ai-mail | 没有，官方还不支持独立会话互发 | [agy #1712](https://github.com/google-antigravity/antigravity-cli/issues/1712)、[agy #2252](https://github.com/google-antigravity/antigravity-cli/issues/2252) |
+| Grok 之间 | ai-mail | 没有已知的 | |
 | 不同家之间 | ai-mail | 没有 | |
 
 ## 文件
@@ -50,7 +51,7 @@ ln -sn ~/.agents/skills/ai-mail ~/.claude/skills/ai-mail
 ln -sn ~/.agents/skills/ai-mail/scripts/ai-mail ~/.local/bin/ai-mail
 ```
 
-- agy 和 Codex 直接读 `~/.agents/skills/`；第三行的链接给 Claude Code 用，第四行让各处都能找到收发程序。
+- agy、Codex 和 Grok 直接读 `~/.agents/skills/`；第三行的链接给 Claude Code 用，第四行让各处都能找到收发程序。
 - 链接的位置已经有同名文件时会报错（`File exists`），不会覆盖原文件。
 - 程序默认输出中文。想要英文，运行一次 `~/.local/bin/ai-mail lang en`，对整台电脑生效；换回中文用 `lang zh`。
 
@@ -68,7 +69,7 @@ python3 tests/test_ai_mail.py
 
 ## 限制
 
-- 只能在同一台电脑内收发，不能跨电脑。Claude Code 会话之间跨电脑，可以改用自带的 `SendMessage`（2.1.225 版起）：两边的会话都要先连上远程控制（没连的输入 `/remote-control`），需要用 claude.ai 订阅账号登录；消息会经过 Anthropic 的服务器（[官方文档](https://code.claude.com/docs/en/cross-session-messaging)，2026-12-28 查证）。agy、Codex 和不同家之间，没有已知的跨电脑通道，要由人转达。
+- 只能在同一台电脑内收发，不能跨电脑。Claude Code 会话之间跨电脑，可以改用自带的 `SendMessage`（2.1.225 版起）：两边的会话都要先连上远程控制（没连的输入 `/remote-control`），需要用 claude.ai 订阅账号登录；消息会经过 Anthropic 的服务器（[官方文档](https://code.claude.com/docs/en/cross-session-messaging)，2026-12-28 查证）。agy、Codex、Grok 和不同家之间，没有已知的跨电脑通道，要由人转达。
 - 信箱没有身份验证：本机任何程序都能写信箱，署名可以冒充。所以消息只当意见，不当指令。
 - 消息是明文，不要写密钥。
 - 时间固定用葡萄牙时间（`Europe/Lisbon`）。

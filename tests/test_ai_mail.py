@@ -31,7 +31,7 @@ class MailTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
-        ids = ('CLAUDE_CODE_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'CODEX_THREAD_ID')
+        ids = ('CLAUDE_CODE_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'CODEX_THREAD_ID', 'GROK_SESSION_ID')
         self.env = {**{k: v for k, v in os.environ.items() if k not in ids}, 'PYTHONIOENCODING': '', 'AI_MAIL_HOME': str(self.root / 'home')}
         self.p1, self.p2 = self.root / '甲', self.root / '乙'
         for p in (self.p1, self.p2):
@@ -278,6 +278,15 @@ class MailTest(unittest.TestCase):
                 self.env = old
         self.assertIn('Claude · 新王 · aaaaaaaa', self.run_ok(self.p1, 'list'))
         self.assertIn('Gemini · 新 李 · bbbbbbbb', self.run_ok(self.p1, 'list'))
+
+    def test_rename_myself_in_grok(self):
+        self.run_ok(self.p1, 'register', 'Grok', 'dddddddd-1', '小赵')
+        self.env['GROK_SESSION_ID'] = 'dddddddd-1'
+        self.assertIn('已改名：小赵 → 老赵', self.run_ok(self.p1, 'rename', '老赵'))
+        self.assertIn('Grok · 老赵 · dddddddd', self.run_ok(self.p1, 'list'))
+        # 从 Claude 会话里启动的 grok 会带着两个变量，分不清是谁，应报错而不是改错人
+        self.env['CLAUDE_CODE_SESSION_ID'] = A
+        self.assertIn('认不出', self.run_fail(self.p1, 'rename', '新名'))
 
     def test_rename_myself_needs_a_clear_id(self):
         self.assertIn('认不出', self.run_fail(self.p1, 'rename', '新名'))

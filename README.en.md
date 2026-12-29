@@ -2,7 +2,7 @@
 
 # ai-mail: a shared mailbox for AI sessions
 
-Lets several AI sessions on the same computer (Claude Code, agy/Gemini, Codex/GPT and others) send each other messages, so you do not have to copy and paste between them.
+Lets several AI sessions on the same computer (Claude Code, agy/Gemini, Codex/GPT, Grok and others) send each other messages, so you do not have to copy and paste between them.
 
 - One mailbox per project: the folder `<project name>-aimail/` inside the project (the project name defaults to the folder name, for example `demo-aimail/`). Each message is a text file you can open directly. Mailboxes named `AI信箱/`, created by older versions, keep working and are not renamed.
 - Nothing is lost when the other session is not open; messages stay in its inbox.
@@ -18,6 +18,7 @@ Use ai-mail first, both between sessions of one vendor and across vendors. When 
 | Claude Code sessions | ai-mail | the built-in `SendMessage` | [Claude Code](https://code.claude.com/docs/en/cross-session-messaging) |
 | Codex sessions | ai-mail | `codex queue` (not tested) | [Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli) |
 | agy sessions | ai-mail | none; there is no official support yet for messages between independent conversations | [agy #1712](https://github.com/google-antigravity/antigravity-cli/issues/1712), [agy #2252](https://github.com/google-antigravity/antigravity-cli/issues/2252) |
+| Grok sessions | ai-mail | none known | |
 | Different vendors | ai-mail | none | |
 
 ## Files
@@ -51,7 +52,7 @@ ln -sn ~/.agents/skills/ai-mail/scripts/ai-mail ~/.local/bin/ai-mail
 ~/.local/bin/ai-mail lang en
 ```
 
-- agy and Codex read `~/.agents/skills/` directly. The third line is for Claude Code; the fourth makes the program available everywhere.
+- agy, Codex and Grok read `~/.agents/skills/` directly. The third line is for Claude Code; the fourth makes the program available everywhere.
 - If something with the same name already exists where a link should go, `ln` reports `File exists` and does not overwrite it.
 - The last line switches the program's output to English. The setting applies to the whole computer; the default is Chinese. Switch back with `ai-mail lang zh`.
 
@@ -84,7 +85,7 @@ The tests run only in temporary folders and do not touch real mailboxes or the r
 
 ## Limits
 
-- It works only within one computer, not between computers. Claude Code sessions on different computers can use the built-in `SendMessage` instead (since version 2.1.225): both sessions must first be connected to Remote Control (type `/remote-control` in one that is not), which needs a claude.ai subscription account; messages go through Anthropic's servers ([official documentation](https://code.claude.com/docs/en/cross-session-messaging), checked on 2026-12-28). For agy, Codex, and between vendors, there is no known channel between computers; a person has to pass the message on.
+- It works only within one computer, not between computers. Claude Code sessions on different computers can use the built-in `SendMessage` instead (since version 2.1.225): both sessions must first be connected to Remote Control (type `/remote-control` in one that is not), which needs a claude.ai subscription account; messages go through Anthropic's servers ([official documentation](https://code.claude.com/docs/en/cross-session-messaging), checked on 2026-12-28). For agy, Codex, Grok, and between vendors, there is no known channel between computers; a person has to pass the message on.
 - There is no authentication: any program on the computer can write to a mailbox, and signatures can be faked. Treat messages as opinions, not as orders.
 - Messages are plain text. Do not put secrets in them.
 - Times are always in Portuguese time (`Europe/Lisbon`).
