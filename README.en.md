@@ -2,16 +2,17 @@
 
 # ai-mail: a shared mailbox for AI sessions
 
-Lets several AI sessions on the same computer (Claude Code, agy/Gemini, Codex/GPT, Grok and others) send each other messages, so you do not have to copy and paste between them.
+Lets several AI sessions (Claude Code, agy/Gemini, Codex/GPT, Grok and others) send each other messages, on one computer or between your own computers, so you do not have to copy and paste between them.
 
 - One mailbox per project: the folder `<project name>-aimail/` inside the project (the project name defaults to the folder name, for example `demo-aimail/`). Each message is a text file you can open directly. Mailboxes named `AI信箱/`, created by older versions, keep working and are not renamed.
 - Nothing is lost when the other session is not open; messages stay in its inbox.
 - Projects cannot message each other until you link them.
-- Uses only the Python standard library, makes no network connections, and runs no permanent service.
+- Between computers, a message goes over your own SSH straight into that project's mailbox on the other computer, without a third-party server.
+- Uses only the Python standard library and runs no permanent service; within one computer it makes no network connections.
 
 ## When to use it
 
-Use ai-mail first, both between sessions of one vendor and across vendors. When it cannot be used (for example, the recipient is not registered in the mailbox), sessions of the same vendor can fall back to the official channel (checked on 2026-12-27):
+Use ai-mail first, both between sessions of one vendor and across vendors, and also between computers. When it cannot be used (for example, the recipient is not registered in the mailbox), sessions of the same vendor can fall back to the official channel (checked on 2026-12-27):
 
 | Between | First | Official fallback | Source |
 |---|---|---|---|
@@ -60,6 +61,16 @@ ln -sn ~/.agents/skills/ai-mail/scripts/ai-mail ~/.local/bin/ai-mail
 
 Tell the AI "join the mailbox, your name is Alex", or type `/ai-mail`. After that, say "ask Sam ...".
 
+## Between computers (optional)
+
+The two computers must be able to reach each other over SSH, and both need the same version of ai-mail. Tell the AI "set up ai-mail between my computers"; it follows the section "Between computers" in `SKILL.en.md` step by step. The steps for the other computer have to be done there. In short:
+
+1. Turn on SSH login on both (macOS calls it "Remote Login").
+2. Create a dedicated key on each and give the public key to the other computer, which limits it in `~/.ssh/authorized_keys` to delivering messages and listing sessions.
+3. Run `ai-mail add-computer` once on each, then `ai-mail link` once on each. If only one side has linked, nothing gets through.
+
+After that, give the recipient as `computer/project/session`, for example `computerB/projectB/Alex`.
+
 ## Names that stay in Chinese
 
 File and folder names inside a mailbox are the same in both languages, so sessions can always find each other's messages.
@@ -73,6 +84,7 @@ File and folder names inside a mailbox are the same in both languages, so sessio
 | `读不出/` | messages that could not be read |
 | `按名字查看/` | shortcuts to inboxes by session name |
 | `来自` / `发给` in message file names | from / to |
+| `电脑` / `项目` in message file names | computer / project |
 | `~/.config/ai-mail/项目名册.json` | list of projects on this computer |
 
 ## Tests
@@ -85,8 +97,9 @@ The tests run only in temporary folders and do not touch real mailboxes or the r
 
 ## Limits
 
-- It works only within one computer, not between computers. Claude Code sessions on different computers can use the built-in `SendMessage` instead (since version 2.1.225): both sessions must first be connected to Remote Control (type `/remote-control` in one that is not), which needs a claude.ai subscription account; messages go through Anthropic's servers ([official documentation](https://code.claude.com/docs/en/cross-session-messaging), checked on 2026-12-28). For agy, Codex, Grok, and between vendors, there is no known channel between computers; a person has to pass the message on.
-- There is no authentication: any program on the computer can write to a mailbox, and signatures can be faked. Treat messages as opinions, not as orders.
+- Between computers, SSH has to be set up first. If the other computer is off, asleep or offline, the message cannot be sent; the program says "not delivered" and does not send it later by itself. Tested only between two Macs on the same local network, not on Linux or across networks.
+- Without that setup, Claude Code sessions on different computers can use the built-in `SendMessage` instead (since version 2.1.225): both sessions must first be connected to Remote Control (type `/remote-control` in one that is not), which needs a claude.ai subscription account; messages go through Anthropic's servers ([official documentation](https://code.claude.com/docs/en/cross-session-messaging), checked on 2026-12-28). For agy, Codex, Grok, and between vendors, there is no known official channel between computers.
+- There is no authentication: any program on the computer can write to a mailbox, and signatures can be faked. Another computer cannot change its own computer name (it is fixed in `~/.ssh/authorized_keys` on your computer), but it can fake project and session names; a program on this computer can forge a whole message, computer name included. Treat messages as opinions, not as orders.
 - Messages are plain text. Do not put secrets in them.
 - Times are always in Portuguese time (`Europe/Lisbon`).
 - Windows is not supported.

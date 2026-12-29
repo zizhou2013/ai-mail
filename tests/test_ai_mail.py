@@ -16,7 +16,7 @@ A, B, C = 'aaaaaaaa-0000-1111', 'bbbbbbbb-0000-1111', 'cccccccc-0000-1111'
 
 
 # 文件名、文件夹名、JSON 键和存进登记表的内容是数据，两种语言都一样
-DATA = ('项目名册', '登记时间', '登记表', '按名字查看', 'AI信箱', '信箱', '曾用名', '曾用ID', '读不出', '已读', '已发', '项目', '互通',
+DATA = ('跨电脑互通', '电脑', '项目名册', '登记时间', '登记表', '按名字查看', 'AI信箱', '信箱', '曾用名', '曾用ID', '读不出', '已读', '已发', '项目', '互通',
         '名字', '位置', '编号', '工具', '模型', '负责', '提问', '回复', '告知', '来自', '发给', '（到 ')
 
 
@@ -163,6 +163,194 @@ class MailTest(unittest.TestCase):
         self.assertIn('回信地址：甲/aaaaaaaa', out)
         self.run_ok(self.p1, 'unlink', '甲', '乙')
         self.assertIn('没有互通', self.run_fail(self.p1, 'send', '小王', '乙/小张', '提问', body='在吗'))
+
+    # ---- 跨电脑：甲在"电脑一"，丙在"电脑二"（另一份 AI_MAIL_HOME），假的 ssh 直接运行对方的 gate
+    def two_computers(self, link_there=True):
+        self.home2, bin_ = str(self.root / 'home2'), self.root / 'bin'
+        self.p3 = self.root / '丙'
+        self.p3.mkdir()
+        bin_.mkdir()
+        fake = bin_ / 'ssh'
+        fake.write_text(f"""#!{sys.executable}
+import os, subprocess, sys
+mode = os.environ.get('FAKE_SSH', '')
+host, cmd = sys.argv[-2:]
+if mode == 'down' or host not in ('pc1', 'pc2'):
+    sys.exit(print('ssh: connect to host port 22: Host is down', file=sys.stderr) or 255)
+home, name = {{'pc1': ({str(self.root / 'home')!r}, '电脑二'), 'pc2': ({self.home2!r}, '电脑一')}}[host]
+if mode == 'empty':
+    os.write(1, b'AI-MAIL 1\\n{{}}\\n')
+    sys.exit(0)
+if mode == 'hang':
+    # 像 ProxyCommand 那样，ssh 自己又起了一个拿着管道的程序
+    subprocess.run(['/bin/sleep', '30'])
+if mode == 'noisy':
+    print('欢迎登录', flush=True)
+env = {{'PATH': '/usr/bin:/bin', 'HOME': '/', 'AI_MAIL_HOME': home, 'SSH_ORIGINAL_COMMAND': cmd}}
+p = subprocess.Popen([sys.executable, {str(PROG)!r}, 'gate', name], env=env, cwd='/', stdout=subprocess.PIPE if mode == 'drop' else None)
+if mode == 'drop':
+    # 消息传过去了，但对方的回执没有传回来
+    os.write(1, p.stdout.readline())
+    p.communicate()
+    sys.exit(255)
+sys.exit(p.wait())
+""", encoding='utf-8')
+        fake.chmod(0o755)
+        self.env['PATH'] = f"{bin_}:{os.environ['PATH']}"
+        self.there(self.p3, 'init')
+        self.there(self.p3, 'register', 'Grok', 'dddddddd-0000-1111', '小赵')
+        self.there(self.p3, 'add-computer', '电脑一', 'pc1')
+        self.run_ok(self.p1, 'add-computer', '电脑二', 'pc2')
+        self.run_ok(self.p1, 'link', '甲', '电脑二/丙')
+        if link_there:
+            self.there(self.p3, 'link', '电脑一/甲', '丙')
+
+    def there(self, cwd, *args, body='', ok=True):
+        old, self.env = self.env, {**self.env, 'AI_MAIL_HOME': self.home2}
+        try:
+            return (self.run_ok if ok else self.run_fail)(cwd, *args, body=body)
+        finally:
+            self.env = old
+
+    def test_between_computers(self):
+        self.two_computers()
+        body = '中文、"双引号"、\'单引号\'、$HOME、`x`、\\\n第二行 🙂'
+        out = self.run_ok(self.p1, 'send', '小王', '电脑二/丙/小赵', '提问', body=body)
+        self.assertIn('已送达 电脑二/丙', out)
+        self.assertIn('没有开监听', out)
+        name = re.search(r'\S+\.md', out).group()
+        got = self.there(self.p3, 'read', '小赵')
+        self.assertIn('| 【电脑一 / 甲 / Claude · 小王 · aaaaaaaa】→【Grok · 小赵 · dddddddd】', got)
+        self.assertIn('| 回信地址：电脑一/甲/aaaaaaaa\n', got)
+        self.assertIn('\n'.join('| ' + x for x in body.split('\n')), got)
+        self.assertIn(name, got)
+        self.assertIn('已送达 电脑一/甲', self.there(self.p3, 'send', '小赵', '电脑一/甲/aaaaaaaa', '回复', '--re', name, body='收到'))
+        got = self.run_ok(self.p1, 'read', '小王')
+        self.assertIn('| 【电脑二 / 丙 / Grok · 小赵 · dddddddd】→【Claude · 小王 · aaaaaaaa】', got)
+        self.assertIn(f'| 回复的是：{name}', got)
+        sent = list((self.p1 / '甲-aimail' / 'Claude' / A / '已发').glob('*.md'))
+        self.assertEqual(len(sent), 1)
+        self.assertIn('【电脑二 / 丙 / Grok · 小赵 · dddddddd】', sent[0].read_text(encoding='utf-8'))
+        self.assertIn('Grok · 小赵 · dddddddd | 没有监听', self.run_ok(self.p1, 'list', '电脑二/丙'))
+        projects = self.run_ok(self.p1, 'projects')
+        self.assertIn('互通：电脑二/丙', projects)
+        self.assertIn('电脑 电脑二 | ssh pc2', projects)
+
+    def test_between_computers_wakes_watch(self):
+        self.two_computers()
+        w = subprocess.Popen([sys.executable, str(PROG), 'watch', '小赵'], cwd=self.p3, env={**self.env, 'AI_MAIL_HOME': self.home2},
+                             stdout=subprocess.PIPE, text=True, encoding='utf-8')
+        self.addCleanup(w.stdout.close)
+        self.addCleanup(w.kill)
+        time.sleep(1)
+        self.assertIn('对方正在监听', self.run_ok(self.p1, 'send', '小王', '电脑二/丙/小赵', '提问', body='在吗'))
+        self.assertIn('有 1 条新消息', w.communicate(timeout=10)[0])
+
+    def test_both_computers_must_link(self):
+        self.two_computers(link_there=False)
+        self.assertIn('没有打开', self.run_fail(self.p1, 'send', '小王', '电脑二/丙/小赵', '提问', body='x'))
+        self.assertIn('没有打开', self.run_fail(self.p1, 'list', '电脑二/丙'))
+        self.assertIn('没有互通', self.there(self.p3, 'send', '小赵', '电脑一/甲/小王', '提问', body='x', ok=False))
+        self.assertIn('共 0 条', self.there(self.p3, 'read', '小赵'))
+        self.assertEqual(list((self.p1 / '甲-aimail' / 'Claude' / A / '已发').glob('*.md')), [])
+        self.there(self.p3, 'link', '丙', '电脑一/甲')
+        self.run_ok(self.p1, 'send', '小王', '电脑二/丙/小赵', '提问', body='x')
+        self.assertIn('没有互通', self.run_fail(self.p2, 'send', '小张', '电脑二/丙/小赵', '提问', body='x'))
+        self.run_ok(self.p1, 'unlink', '甲', '电脑二/丙')
+        self.assertIn('没有互通', self.run_fail(self.p1, 'send', '小王', '电脑二/丙/小赵', '提问', body='x'))
+        self.assertIn('没有打开', self.there(self.p3, 'send', '小赵', '电脑一/甲/小王', '提问', body='x', ok=False))
+        self.run_ok(self.p1, 'link', '甲', '电脑二/丙')
+        self.run_ok(self.p1, 'remove-computer', '电脑二')
+        self.assertIn('没有添加过', self.run_fail(self.p1, 'send', '小王', '电脑二/丙/小赵', '提问', body='x'))
+        self.assertNotIn('电脑二', self.run_ok(self.p1, 'projects'))
+
+    def test_connection_problems(self):
+        self.two_computers()
+        send = ('send', '小王', '电脑二/丙/小赵', '提问')
+        self.env['FAKE_SSH'] = 'down'
+        err = self.run_fail(self.p1, *send, body='x')
+        self.assertIn('没有送达', err)
+        self.assertIn('Host is down', err)
+        self.env['FAKE_SSH'] = 'drop'
+        self.assertIn('不能确定有没有送达', self.run_fail(self.p1, *send, body='x'))
+        self.assertIn('没有查到', self.run_fail(self.p1, 'list', '电脑二/丙'))
+        self.assertEqual(list((self.p1 / '甲-aimail' / 'Claude' / A / '已发').glob('*.md')), [])
+        self.env['FAKE_SSH'] = 'empty'
+        self.assertIn('不能确定有没有送达', self.run_fail(self.p1, *send, body='x'))
+        self.assertEqual(list((self.p1 / '甲-aimail' / 'Claude' / A / '已发').glob('*.md')), [])
+        self.env['FAKE_SSH'] = 'noisy'
+        self.run_ok(self.p1, *send, body='y')
+        self.env['FAKE_SSH'] = ''
+        self.assertIn('没有登记这个会话', self.run_fail(self.p1, 'send', '小王', '电脑二/丙/没有这人', '提问', body='x'))
+        self.assertIn('太长', self.run_fail(self.p1, *send, body='长' * 400_000))
+        self.p3.rename(self.root / '丁')
+        self.assertIn('不在原来的位置', self.run_fail(self.p1, *send, body='x'))
+
+    def test_timeout_also_stops_child_programs(self):
+        self.two_computers()
+        self.env['FAKE_SSH'] = 'hang'
+        quick = self.root / 'ai-mail-quick'
+        quick.write_text(PROG.read_text(encoding='utf-8').replace('WAIT=40', 'WAIT=2'), encoding='utf-8')
+        start = time.monotonic()
+        r = subprocess.run([sys.executable, str(quick), 'send', '小王', '电脑二/丙/小赵', '提问'], cwd=self.p1, env=self.env,
+                           input='x'.encode(), capture_output=True, timeout=25)
+        self.assertLess(time.monotonic() - start, 15)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('没有送达', r.stderr.decode())
+
+    def test_wrong_computer_name_is_explained(self):
+        self.two_computers()
+        good = {'project': '丙', 'from_project': '甲', 'to': '小赵', 'kind': '提问', 're': '', 'body': 'x', 'tool': 'Claude', 'name': '小王', 'id': A}
+        ask = lambda name, **k: json.loads(self.gate('ai-mail deliver', json.dumps({**good, **k}).encode(), name=name).stdout.split(b'\n', 1)[1])['error']
+        self.assertIn('没有添加过名为"电脑三"的电脑', ask('电脑三'))
+        self.assertIn('没有打开', ask('电脑一', from_project='乙'))
+        self.assertEqual(ask('电脑一', from_project='乙'), ask('电脑一', project='没有这个项目'))
+
+    def gate(self, cmd, data=b'', name='电脑一'):
+        return subprocess.run([sys.executable, str(PROG), 'gate', name], cwd='/', input=data, capture_output=True, timeout=20,
+                              env={**self.env, 'AI_MAIL_HOME': self.home2, 'SSH_ORIGINAL_COMMAND': cmd})
+
+    def test_gate_limits_the_key(self):
+        self.two_computers()
+        for cmd in ('', 'ls', 'ai-mail', 'ai-mail list', 'ai-mail read 小赵', 'ai-mail deliver; id', 'ai-mail deliver x', 'ai-mail link 丙 电脑一/乙'):
+            r = self.gate(cmd)
+            self.assertNotEqual(r.returncode, 0, cmd)
+            self.assertEqual(r.stdout, b'', cmd)
+        good = {'project': '丙', 'from_project': '甲', 'to': '小赵', 'kind': '提问', 're': '', 'body': 'x', 'tool': 'Claude', 'name': '小王', 'id': A}
+        bad = [{'project': '../丙'}, {'from_project': '乙'}, {'kind': '命令'}, {'tool': '../../x'}, {'name': 'a\nb'}, {'id': '../../../etc'}, {'re': '../x.md'},
+               {'body': ' '}, {'body': 'x\ud800y'}, {'body': 1}, {'to': '没有'}, {'to': None}]
+        for change in bad:
+            r = self.gate('ai-mail deliver', json.dumps({**good, **change}).encode())
+            self.assertIn('error', json.loads(r.stdout.split(b'\n', 1)[1]), change)
+        for data in (b'', b'[]', b'1', b'{"project":', json.dumps(good).encode()[:-5], b'\xff', b' ' * 1_000_001):
+            self.assertIn('error', json.loads(self.gate('ai-mail deliver', data).stdout.split(b'\n', 1)[1]), data[:20])
+        # 钥匙属于别的电脑时，即使内容自称是甲也不行
+        self.assertIn('error', json.loads(self.gate('ai-mail deliver', json.dumps(good).encode(), name='电脑三').stdout.split(b'\n', 1)[1]))
+        self.assertEqual([x.name for x in (self.p3 / '丙-aimail' / 'Grok' / 'dddddddd-0000-1111').glob('.*.tmp')], [])
+        self.assertIn('共 0 条', self.there(self.p3, 'read', '小赵'))
+        long = {**good, 'tool': '长' * 40}
+        self.assertIn('file', json.loads(self.gate('ai-mail deliver', json.dumps(long).encode()).stdout.split(b'\n', 1)[1]))
+        self.assertIn('共 1 条', self.there(self.p3, 'read', '小赵'))
+
+    def test_folder_ssh_may_not_read(self):
+        self.two_computers()
+        self.p3.chmod(0)
+        try:
+            err = self.run_fail(self.p1, 'send', '小王', '电脑二/丙/小赵', '提问', body='x')
+        finally:
+            self.p3.chmod(0o755)
+        self.assertIn('完全访问', err)
+
+    def test_computer_commands_reject_bad_input(self):
+        self.two_computers()
+        for host in ('-oProxyCommand=x', 'a b', '', 'a;b'):
+            self.assertNotEqual(self.run_raw(self.p1, 'add-computer', '电脑三', '--', host).returncode, 0, host)
+        for name in ('电/脑', 'My Mac', '-x', 'a"b', "it's", 'a$(id)', 'a;b', '.x', '长' * 41):
+            self.assertNotEqual(self.run_raw(self.p1, 'add-computer', '--', name, 'pc3').returncode, 0, name)
+        self.run_fail(self.p1, 'link', '甲', '电脑三/丙')
+        self.run_fail(self.p1, 'link', '电脑二/丙', '电脑二/丁')
+        self.run_fail(self.p1, 'remove-computer', '电脑三')
+        self.assertIn('重新打开', self.run_ok(self.p1, 'rename-project', '甲二'))
 
     def test_mailbox_folder_name(self):
         self.assertTrue((self.p1 / '甲-aimail' / '登记表.json').is_file())
